@@ -1505,31 +1505,99 @@ export class InvoicesService {
           let parsedPackageKm: number | null = null;
           let parsedPackageHours: number | null = null;
           let parsedRateCardId: string | null = null;
+          let persistedBilledKm: number | null = null;
+          let persistedBilledHours: number | null = null;
+          let persistedExtraKmRate: number | null = null;
+          let persistedExtraHourRate: number | null = null;
+          let persistedNightUnits: number | null = null;
 
-          try {
-            if (userRemarksText.startsWith('{')) {
-              const parsed = JSON.parse(userRemarksText);
-              if (parsed.isFlexible && Array.isArray(parsed.items)) {
-                isFlexibleDuty = true;
-                customParticulars = parsed.items;
+          let pricingData: Record<string, unknown> | null = null;
+          const savedPricingSnapshot = ds.pricingSnapshot;
+          if (
+            savedPricingSnapshot &&
+            typeof savedPricingSnapshot === 'object' &&
+            !Array.isArray(savedPricingSnapshot)
+          ) {
+            pricingData = savedPricingSnapshot as Record<string, unknown>;
+          } else if (userRemarksText.startsWith('{')) {
+            try {
+              const legacyPricingData: unknown = JSON.parse(userRemarksText);
+              if (
+                legacyPricingData &&
+                typeof legacyPricingData === 'object' &&
+                !Array.isArray(legacyPricingData)
+              ) {
+                pricingData = legacyPricingData as Record<string, unknown>;
               }
-              if (parsed.userNotes !== undefined) {
-                userRemarksText = (parsed.userNotes || '').trim();
+            } catch {
+              pricingData = null;
+            }
+          }
+
+          if (pricingData) {
+            const savedItems = pricingData.items;
+            if (
+              pricingData.isFlexible === true &&
+              Array.isArray(savedItems)
+            ) {
+              isFlexibleDuty = true;
+            }
+            if (Array.isArray(savedItems)) {
+              customParticulars = savedItems as typeof customParticulars;
+            }
+            if (typeof pricingData.userNotes === 'string') {
+              userRemarksText = pricingData.userNotes.trim();
+            }
+            if (pricingData.miscCharges !== undefined) {
+              flexibleMiscCharges = Number(pricingData.miscCharges) || 0;
+            }
+            if (pricingData.packageKm !== undefined) {
+              parsedPackageKm = Number(pricingData.packageKm) || null;
+            }
+            if (pricingData.packageHours !== undefined) {
+              parsedPackageHours = Number(pricingData.packageHours) || null;
+            }
+            if (typeof pricingData.rateCardId === 'string') {
+              parsedRateCardId = pricingData.rateCardId;
+            }
+            const topNightUnits = Number(pricingData.nightUnits);
+            if (Number.isFinite(topNightUnits) && topNightUnits > 0) {
+              persistedNightUnits = Math.round(topNightUnits);
+            }
+
+            const formData = pricingData.formData;
+            if (
+              formData &&
+              typeof formData === 'object' &&
+              !Array.isArray(formData)
+            ) {
+              const savedFormData = formData as Record<string, unknown>;
+              const billedKm = Number(savedFormData.billedKm);
+              const billedHours = Number(savedFormData.billedHours);
+              const extraKmRate = Number(savedFormData.extraKmRate);
+              const extraHourRate = Number(savedFormData.extraHourRate);
+              const nightUnits = Number(savedFormData.nightUnits);
+              if (Number.isFinite(billedKm)) {
+                persistedBilledKm = billedKm;
               }
-              if (typeof parsed.miscCharges !== 'undefined') {
-                flexibleMiscCharges = Number(parsed.miscCharges || 0);
+              if (Number.isFinite(billedHours)) {
+                persistedBilledHours = billedHours;
               }
-              if (parsed.packageKm) {
-                parsedPackageKm = Number(parsed.packageKm);
+              if (Number.isFinite(extraKmRate) && extraKmRate > 0) {
+                persistedExtraKmRate = extraKmRate;
               }
-              if (parsed.packageHours) {
-                parsedPackageHours = Number(parsed.packageHours);
+              if (Number.isFinite(extraHourRate) && extraHourRate > 0) {
+                persistedExtraHourRate = extraHourRate;
               }
-              if (parsed.rateCardId) {
-                parsedRateCardId = parsed.rateCardId;
+              if (
+                persistedNightUnits === null &&
+                Number.isFinite(nightUnits) &&
+                nightUnits > 0
+              ) {
+                persistedNightUnits = Math.round(nightUnits);
               }
             }
-          } catch (e) { }
+          }
 
           // Find customer / tenant rate card matching vehicle category & package base fare charged
           const vCatName = ds?.vehicle?.vehicleType || ds?.vehicle?.model;
@@ -1676,12 +1744,17 @@ export class InvoicesService {
 
             // Extra KM Row
             if (Number(trip.extraKmCharged) > 0) {
-              const extraKmQty = Math.max(0, Number(trip.totalKm) - baseKm);
+              const billableKm = persistedBilledKm ?? Number(trip.totalKm);
+              const extraKmQty = Math.max(0, billableKm - baseKm);
               const extraKmRate =
-                extraKmQty > 0
+                persistedExtraKmRate ||
+                (extraKmQty > 0
                   ? Number(trip.extraKmCharged) / extraKmQty
-                  : Number(rc?.extraKmRate || 14);
-              const displayQty = extraKmQty > 0 ? extraKmQty : (Number(trip.extraKmCharged) / Number(rc?.extraKmRate || 14));
+                  : Number(rc?.extraKmRate || 14));
+              const displayQty =
+                extraKmQty > 0
+                  ? extraKmQty
+                  : Number(trip.extraKmCharged) / extraKmRate;
               particularsRows.push({
                 label: `Extra Km ${displayQty.toFixed(2)} @`,
                 rate: extraKmRate.toFixed(2),
@@ -1691,15 +1764,18 @@ export class InvoicesService {
 
             // Extra Hours Row
             if (Number(trip.extraHoursCharged) > 0) {
-              const extraHrsQty = Math.max(
-                0,
-                Number(trip.totalHours || 0) - baseHr,
-              );
+              const billableHours =
+                persistedBilledHours ?? Number(trip.totalHours || 0);
+              const extraHrsQty = Math.max(0, billableHours - baseHr);
               const extraHrsRate =
-                extraHrsQty > 0
+                persistedExtraHourRate ||
+                (extraHrsQty > 0
                   ? Number(trip.extraHoursCharged) / extraHrsQty
-                  : Number(rc?.extraHourRate || 150);
-              const displayHrsQty = extraHrsQty > 0 ? extraHrsQty : (Number(trip.extraHoursCharged) / Number(rc?.extraHourRate || 150));
+                  : Number(rc?.extraHourRate || 150));
+              const displayHrsQty =
+                extraHrsQty > 0
+                  ? extraHrsQty
+                  : Number(trip.extraHoursCharged) / extraHrsRate;
               particularsRows.push({
                 label: `Extra Hrs ${displayHrsQty.toFixed(2)} @`,
                 rate: extraHrsRate.toFixed(2),
@@ -1721,9 +1797,21 @@ export class InvoicesService {
             // Night Allowance Row
             if (Number(trip.nightChargesCharged) > 0) {
               const nightTotal = Number(trip.nightChargesCharged);
-              const nightRate = nightTotal / totalDays;
+              const fallbackNightRate = Number(rc?.nightCharge);
+              const roundedUnits =
+                fallbackNightRate > 0
+                  ? Math.round(nightTotal / fallbackNightRate)
+                  : 1;
+              const inferredUnits =
+                fallbackNightRate > 0 &&
+                roundedUnits >= 1 &&
+                Math.abs(roundedUnits * fallbackNightRate - nightTotal) < 0.01
+                  ? roundedUnits
+                  : 1;
+              const nightUnits = persistedNightUnits ?? inferredUnits;
+              const nightRate = nightTotal / nightUnits;
               particularsRows.push({
-                label: `NIGHT ALLOWANCE ${totalDays} NIGHT(S) @`,
+                label: `NIGHT ALLOWANCE ${nightUnits} NIGHT(S) @`,
                 rate: nightRate.toFixed(2),
                 amount: nightTotal.toFixed(2),
               });
