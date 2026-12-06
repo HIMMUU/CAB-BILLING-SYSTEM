@@ -24,7 +24,7 @@ exports.AuthModule = AuthModule = __decorate([
                 useFactory: async (configService) => ({
                     secret: configService.get('JWT_SECRET', 'super_secret_jwt_sign_key_987654321'),
                     signOptions: {
-                        expiresIn: configService.get('JWT_EXPIRATION', '15m'),
+                        expiresIn: configService.get('JWT_EXPIRATION', '7d'),
                     },
                 }),
             }),

@@ -23,14 +23,7 @@ let TripsController = class TripsController {
         this.tripsService = tripsService;
     }
     async closeTrip(closeTripDto) {
-        try {
-            console.log('Received closeTripDto:', JSON.stringify(closeTripDto));
-            return await this.tripsService.closeTrip(closeTripDto);
-        }
-        catch (err) {
-            console.error('ERROR IN CLOSE TRIP:', err.message, err.stack);
-            throw err;
-        }
+        return this.tripsService.closeTrip(closeTripDto);
     }
     calculate(dutySlipId, endKm, startDateTime, endDateTime) {
         const start = startDateTime ? new Date(startDateTime) : undefined;

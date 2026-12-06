@@ -67,6 +67,7 @@ export class ReportsController {
     @Query('dutyDateTo') dutyDateTo?: string,
     @Query('monthOf') monthOf?: string,
     @Query('billCoverNo') billCoverNo?: string,
+    @Query('recordPayment') recordPayment?: string,
   ) {
     return this.reportsService.getBillRegisterData({
       gstOption,
@@ -83,6 +84,7 @@ export class ReportsController {
       dutyDateTo,
       monthOf,
       billCoverNo,
+      recordPayment: recordPayment === 'true',
     });
   }
 
@@ -103,6 +105,7 @@ export class ReportsController {
     @Query('dutyDateTo') dutyDateTo: string,
     @Query('monthOf') monthOf: string,
     @Query('billCoverNo') billCoverNo: string,
+    @Query('recordPayment') recordPayment: string,
     @Res() res: express.Response,
   ) {
     const pdfBuffer = await this.reportsService.generateBillRegisterPdf({
@@ -120,6 +123,7 @@ export class ReportsController {
       dutyDateTo,
       monthOf,
       billCoverNo,
+      recordPayment: recordPayment === 'true',
     });
 
     res.set({

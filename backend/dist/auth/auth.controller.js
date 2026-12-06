@@ -24,7 +24,7 @@ let AuthController = class AuthController {
     }
     async register(registerDto, response) {
         const result = (await this.authService.register(registerDto));
-        this.setCookie(response, result.refreshToken);
+        this.setCookie(response, result.refreshToken, result.expiresIn);
         return {
             accessToken: result.accessToken,
             expiresIn: result.expiresIn,
@@ -33,7 +33,7 @@ let AuthController = class AuthController {
     }
     async login(loginDto, response) {
         const result = (await this.authService.login(loginDto));
-        this.setCookie(response, result.refreshToken);
+        this.setCookie(response, result.refreshToken, result.expiresIn);
         return {
             accessToken: result.accessToken,
             expiresIn: result.expiresIn,
@@ -47,7 +47,7 @@ let AuthController = class AuthController {
             throw new common_1.UnauthorizedException('Refresh token is missing');
         }
         const result = (await this.authService.refresh(refreshToken));
-        this.setCookie(response, result.refreshToken);
+        this.setCookie(response, result.refreshToken, result.expiresIn);
         return {
             accessToken: result.accessToken,
             expiresIn: result.expiresIn,
@@ -64,14 +64,14 @@ let AuthController = class AuthController {
         });
         return { message: 'Logged out successfully' };
     }
-    setCookie(response, token) {
+    setCookie(response, token, expiresIn) {
         const isProduction = process.env.NODE_ENV === 'production';
         response.cookie('refreshToken', token, {
             httpOnly: true,
             secure: isProduction,
             sameSite: isProduction ? 'none' : 'lax',
             path: '/',
-            maxAge: 14 * 24 * 60 * 60 * 1000,
+            maxAge: expiresIn * 1000,
         });
     }
 };

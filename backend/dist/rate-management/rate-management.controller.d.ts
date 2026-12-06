@@ -13,34 +13,6 @@ export declare class RateManagementController {
         updatedAt: Date;
     }[]>;
     createRateCard(createRateCardDto: CreateRateCardDto): Promise<{
-        customer: {
-            id: string;
-            name: string;
-            status: string;
-            createdAt: Date;
-            updatedAt: Date;
-            tenantId: string;
-            email: string | null;
-            companyName: string | null;
-            type: import(".prisma/client").$Enums.CustomerType;
-            gstNumber: string | null;
-            phone: string;
-            billingAddress: string;
-            creditLimit: import("@prisma/client/runtime/library").Decimal;
-            paymentTerms: string | null;
-            clientType: string;
-            cgstRate: import("@prisma/client/runtime/library").Decimal;
-            sgstRate: import("@prisma/client/runtime/library").Decimal;
-            igstRate: import("@prisma/client/runtime/library").Decimal;
-            isRcm: boolean;
-        } | null;
-        vehicleCategory: {
-            id: string;
-            name: string;
-            createdAt: Date;
-            updatedAt: Date;
-        };
-    } & {
         id: string;
         status: string;
         createdAt: Date;
@@ -67,7 +39,7 @@ export declare class RateManagementController {
         fullKm: import("@prisma/client/runtime/library").Decimal;
         outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
     }>;
-    findAllRateCards(page?: number, limit?: number, search?: string, clientType?: string, customerId?: string, vehicleCategoryId?: string, effectiveDate?: string): Promise<{
+    findAllRateCards(page?: number, limit?: number, search?: string, clientType?: string, customerId?: string, vehicleCategoryId?: string): Promise<{
         data: ({
             customer: {
                 id: string;
@@ -242,34 +214,6 @@ export declare class RateManagementController {
         outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
     }>;
     cloneRateCard(id: string): Promise<{
-        customer: {
-            id: string;
-            name: string;
-            status: string;
-            createdAt: Date;
-            updatedAt: Date;
-            tenantId: string;
-            email: string | null;
-            companyName: string | null;
-            type: import(".prisma/client").$Enums.CustomerType;
-            gstNumber: string | null;
-            phone: string;
-            billingAddress: string;
-            creditLimit: import("@prisma/client/runtime/library").Decimal;
-            paymentTerms: string | null;
-            clientType: string;
-            cgstRate: import("@prisma/client/runtime/library").Decimal;
-            sgstRate: import("@prisma/client/runtime/library").Decimal;
-            igstRate: import("@prisma/client/runtime/library").Decimal;
-            isRcm: boolean;
-        } | null;
-        vehicleCategory: {
-            id: string;
-            name: string;
-            createdAt: Date;
-            updatedAt: Date;
-        };
-    } & {
         id: string;
         status: string;
         createdAt: Date;

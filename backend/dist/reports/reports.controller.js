@@ -70,7 +70,7 @@ let ReportsController = class ReportsController {
     getOutstandingReport() {
         return this.reportsService.getOutstandingReport();
     }
-    getBillRegister(gstOption, customerId, state, city, gstNo, gstNumber, guestName, employeeId, billDateFrom, billDateTo, dutyDateFrom, dutyDateTo, monthOf, billCoverNo) {
+    getBillRegister(gstOption, customerId, state, city, gstNo, gstNumber, guestName, employeeId, billDateFrom, billDateTo, dutyDateFrom, dutyDateTo, monthOf, billCoverNo, recordPayment) {
         return this.reportsService.getBillRegisterData({
             gstOption,
             customerId,
@@ -86,9 +86,10 @@ let ReportsController = class ReportsController {
             dutyDateTo,
             monthOf,
             billCoverNo,
+            recordPayment: recordPayment === 'true',
         });
     }
-    async getBillRegisterPdf(gstOption, customerId, state, city, gstNo, gstNumber, guestName, employeeId, billDateFrom, billDateTo, dutyDateFrom, dutyDateTo, monthOf, billCoverNo, res) {
+    async getBillRegisterPdf(gstOption, customerId, state, city, gstNo, gstNumber, guestName, employeeId, billDateFrom, billDateTo, dutyDateFrom, dutyDateTo, monthOf, billCoverNo, recordPayment, res) {
         const pdfBuffer = await this.reportsService.generateBillRegisterPdf({
             gstOption,
             customerId,
@@ -104,6 +105,7 @@ let ReportsController = class ReportsController {
             dutyDateTo,
             monthOf,
             billCoverNo,
+            recordPayment: recordPayment === 'true',
         });
         res.set({
             'Content-Type': 'application/pdf',
@@ -218,8 +220,9 @@ __decorate([
     __param(11, (0, common_1.Query)('dutyDateTo')),
     __param(12, (0, common_1.Query)('monthOf')),
     __param(13, (0, common_1.Query)('billCoverNo')),
+    __param(14, (0, common_1.Query)('recordPayment')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String, String, String, String, String, String, String, String, String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String, String, String, String, String, String, String, String, String, String, String, String]),
     __metadata("design:returntype", void 0)
 ], ReportsController.prototype, "getBillRegister", null);
 __decorate([
@@ -239,9 +242,10 @@ __decorate([
     __param(11, (0, common_1.Query)('dutyDateTo')),
     __param(12, (0, common_1.Query)('monthOf')),
     __param(13, (0, common_1.Query)('billCoverNo')),
-    __param(14, (0, common_1.Res)()),
+    __param(14, (0, common_1.Query)('recordPayment')),
+    __param(15, (0, common_1.Res)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String, String, String, String, String, String, String, String, String, String, String, Object]),
+    __metadata("design:paramtypes", [String, String, String, String, String, String, String, String, String, String, String, String, String, String, String, Object]),
     __metadata("design:returntype", Promise)
 ], ReportsController.prototype, "getBillRegisterPdf", null);
 __decorate([

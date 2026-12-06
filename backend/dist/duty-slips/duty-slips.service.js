@@ -214,7 +214,7 @@ let DutySlipsService = class DutySlipsService {
                                 tenantId,
                                 vehicleNumber: vNum,
                                 model: vModel,
-                                vehicleType: 'Sedan',
+                                vehicleType: dto.carGroup?.trim() || 'Sedan',
                                 seatingCapacity: 4,
                                 registrationDate: new Date(),
                                 insuranceExpiry: defaultExpiry,
@@ -237,7 +237,7 @@ let DutySlipsService = class DutySlipsService {
                                         tenantId,
                                         vehicleNumber: fallbackVNum,
                                         model: vModel,
-                                        vehicleType: 'Sedan',
+                                        vehicleType: dto.carGroup?.trim() || 'Sedan',
                                         seatingCapacity: 4,
                                         registrationDate: new Date(),
                                         insuranceExpiry: defaultExpiry,
@@ -421,10 +421,7 @@ let DutySlipsService = class DutySlipsService {
                         ],
                         status: 'ACTIVE',
                     },
-                    orderBy: [
-                        { customerId: 'desc' },
-                        { effectiveFrom: 'desc' },
-                    ],
+                    orderBy: [{ customerId: 'desc' }, { updatedAt: 'desc' }],
                 });
                 if (rc) {
                     resolvedRateCardId = rc.id;
@@ -561,6 +558,19 @@ let DutySlipsService = class DutySlipsService {
         }
         return dutySlip;
     }
+    async getVehicleLastKm(vehicleId) {
+        const lastSlip = await this.prisma.dutySlip.findFirst({
+            where: {
+                vehicleId,
+                endKm: { not: null },
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { endKm: true, startKm: true },
+        });
+        return {
+            lastEndKm: lastSlip?.endKm ? Number(lastSlip.endKm) : 0,
+        };
+    }
     async update(id, dto) {
         const slip = await this.findOne(id);
         const startKm = dto.startKm !== undefined ? dto.startKm : Number(slip.startKm);
@@ -598,13 +608,19 @@ let DutySlipsService = class DutySlipsService {
             : undefined;
         if (hasGuestUpdate ||
             dto.bookingBy !== undefined ||
-            dto.remarks !== undefined) {
+            dto.remarks !== undefined ||
+            dto.pickupLocation !== undefined ||
+            dto.dropLocation !== undefined ||
+            dto.tripType !== undefined) {
             await this.prisma.booking.update({
                 where: { id: slip.bookingId },
                 data: {
                     guestName: cleanGuestName,
                     guestSalutation: cleanGuestSalutation,
                     bookingBy: dto.bookingBy,
+                    pickupLocation: dto.pickupLocation !== undefined ? dto.pickupLocation : undefined,
+                    dropLocation: dto.dropLocation !== undefined ? dto.dropLocation : undefined,
+                    tripType: dto.tripType !== undefined ? dto.tripType : undefined,
                     remarks: dto.remarks,
                 },
             });

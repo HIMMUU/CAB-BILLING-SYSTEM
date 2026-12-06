@@ -19,6 +19,9 @@ export declare class UpdateDutySlipDto {
     guestName?: string;
     guestSalutation?: string;
     bookingBy?: string;
+    pickupLocation?: string;
+    dropLocation?: string;
+    tripType?: string;
     remarks?: string;
     carGroup?: string;
     rateCardId?: string;

@@ -11,6 +11,8 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CreateRateCardDto = void 0;
 const class_validator_1 = require("class-validator");
+const class_transformer_1 = require("class-transformer");
+const rate_package_dto_1 = require("./rate-package.dto");
 class CreateRateCardDto {
 }
 exports.CreateRateCardDto = CreateRateCardDto;
@@ -85,16 +87,6 @@ __decorate([
     __metadata("design:type", String)
 ], CreateRateCardDto.prototype, "nightEndTime", void 0);
 __decorate([
-    (0, class_validator_1.IsDateString)({}, { message: 'Effective date must be a valid ISO date string' }),
-    (0, class_validator_1.IsOptional)(),
-    __metadata("design:type", String)
-], CreateRateCardDto.prototype, "effectiveFrom", void 0);
-__decorate([
-    (0, class_validator_1.IsString)(),
-    (0, class_validator_1.IsOptional)(),
-    __metadata("design:type", String)
-], CreateRateCardDto.prototype, "status", void 0);
-__decorate([
     (0, class_validator_1.IsNumber)(),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
@@ -119,4 +111,11 @@ __decorate([
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], CreateRateCardDto.prototype, "outstationNightCharge", void 0);
+__decorate([
+    (0, class_validator_1.IsArray)(),
+    (0, class_validator_1.ValidateNested)({ each: true }),
+    (0, class_transformer_1.Type)(() => rate_package_dto_1.RatePackageDto),
+    (0, class_validator_1.IsOptional)(),
+    __metadata("design:type", Array)
+], CreateRateCardDto.prototype, "customPackages", void 0);
 //# sourceMappingURL=create-rate-card.dto.js.map
