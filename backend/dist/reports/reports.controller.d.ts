@@ -62,7 +62,7 @@ export declare class ReportsController {
             overdue61Plus: number;
         }[];
     }>;
-    getBillRegister(gstOption?: string, customerId?: string, state?: string, city?: string, gstNo?: string, gstNumber?: string, guestName?: string, employeeId?: string, billDateFrom?: string, billDateTo?: string, dutyDateFrom?: string, dutyDateTo?: string, monthOf?: string, billCoverNo?: string): Promise<{
+    getBillRegister(gstOption?: string, customerId?: string, state?: string, city?: string, gstNo?: string, gstNumber?: string, guestName?: string, employeeId?: string, billDateFrom?: string, billDateTo?: string, dutyDateFrom?: string, dutyDateTo?: string, monthOf?: string, billCoverNo?: string, recordPayment?: string): Promise<{
         sn: number;
         id: string;
         billDate: string;
@@ -76,8 +76,18 @@ export declare class ReportsController {
         cgst: number;
         sgst: number;
         total: number;
+        paidAmount: number;
+        netBalance: number;
+        paymentStatus: string;
+        paymentRecords: {
+            amount: number;
+            paymentDate: string;
+            paymentMode: string;
+            transactionReference: string | null;
+        }[];
+        paymentDetails: string;
     }[]>;
-    getBillRegisterPdf(gstOption: string, customerId: string, state: string, city: string, gstNo: string, gstNumber: string, guestName: string, employeeId: string, billDateFrom: string, billDateTo: string, dutyDateFrom: string, dutyDateTo: string, monthOf: string, billCoverNo: string, res: express.Response): Promise<void>;
+    getBillRegisterPdf(gstOption: string, customerId: string, state: string, city: string, gstNo: string, gstNumber: string, guestName: string, employeeId: string, billDateFrom: string, billDateTo: string, dutyDateFrom: string, dutyDateTo: string, monthOf: string, billCoverNo: string, recordPayment: string, res: express.Response): Promise<void>;
     getDutySlipRegister(customerId?: string, driverId?: string, vehicleId?: string, status?: string, startDate?: string, endDate?: string, guestName?: string, employeeId?: string, dutySlipFrom?: string, dutySlipTo?: string, vehicleOwnership?: string, billingStatus?: string, dutyType?: string, state?: string, city?: string): Promise<{
         sn: number;
         id: string;

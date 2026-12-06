@@ -1,3 +1,4 @@
+import { RatePackageDto } from './rate-package.dto';
 export declare class CreateRateCardDto {
     customerId?: string;
     clientType: string;
@@ -13,11 +14,10 @@ export declare class CreateRateCardDto {
     nightCharge?: number;
     nightStartTime?: string;
     nightEndTime?: string;
-    effectiveFrom?: string;
-    status?: string;
     minHr?: number;
     minKm?: number;
     fullHr?: number;
     fullKm?: number;
     outstationNightCharge?: number;
+    customPackages?: RatePackageDto[];
 }

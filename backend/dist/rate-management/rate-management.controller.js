@@ -31,7 +31,7 @@ let RateManagementController = class RateManagementController {
     createRateCard(createRateCardDto) {
         return this.rateManagementService.createRateCard(createRateCardDto);
     }
-    findAllRateCards(page, limit, search, clientType, customerId, vehicleCategoryId, effectiveDate) {
+    findAllRateCards(page, limit, search, clientType, customerId, vehicleCategoryId) {
         return this.rateManagementService.findAllRateCards({
             page,
             limit,
@@ -39,7 +39,6 @@ let RateManagementController = class RateManagementController {
             clientType,
             customerId,
             vehicleCategoryId,
-            effectiveDate,
         });
     }
     exportRateCards() {
@@ -104,9 +103,8 @@ __decorate([
     __param(3, (0, common_1.Query)('clientType')),
     __param(4, (0, common_1.Query)('customerId')),
     __param(5, (0, common_1.Query)('vehicleCategoryId')),
-    __param(6, (0, common_1.Query)('effectiveDate')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Number, Number, String, String, String, String, String]),
+    __metadata("design:paramtypes", [Number, Number, String, String, String, String]),
     __metadata("design:returntype", void 0)
 ], RateManagementController.prototype, "findAllRateCards", null);
 __decorate([

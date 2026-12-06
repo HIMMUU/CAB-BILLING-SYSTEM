@@ -19,6 +19,13 @@ export declare class TripsController {
         totalAmount: number;
         totalHours: number;
         totalDays: number;
+        rateCardId: string;
+        rateCardUpdatedAt: Date;
+        vehicleCategoryId: string;
+        bookingCustomerId: string;
+        bookingTripType: import(".prisma/client").$Enums.TripType;
+        bookingUpdatedAt: Date;
+        customerUpdatedAt: Date;
     }>;
     findAll(page?: number, limit?: number): Promise<{
         data: ({

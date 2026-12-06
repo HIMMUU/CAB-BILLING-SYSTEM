@@ -347,6 +347,10 @@ let ReportsService = class ReportsService {
             orderBy: { invoiceDate: 'asc' },
             include: {
                 customer: true,
+                payments: {
+                    where: { status: 'SUCCESS' },
+                    orderBy: { paymentDate: 'asc' },
+                },
                 items: {
                     include: {
                         trip: {
@@ -367,6 +371,34 @@ let ReportsService = class ReportsService {
             const discount = Number(inv.discount || 0);
             const basicAmt = Math.max(0, subtotal - discount - toll - parking - mcd - stateTax);
             const ptTaxes = toll + parking + mcd + stateTax;
+            const total = Number(inv.totalAmount);
+            const paidAmount = Number(inv.paidAmount || 0);
+            const netBalance = Number(inv.dueAmount ?? Math.max(0, total - paidAmount));
+            const paymentStatus = inv.status === 'CANCELLED'
+                ? 'CANCELLED'
+                : netBalance <= 0 && total > 0
+                    ? 'PAID'
+                    : paidAmount > 0
+                        ? 'PARTIAL'
+                        : 'UNPAID';
+            const paymentRecords = (inv.payments || []).map((p) => ({
+                amount: Number(p.amount),
+                paymentDate: new Date(p.paymentDate).toLocaleDateString('en-GB'),
+                paymentMode: String(p.paymentMode || '').replace(/_/g, ' '),
+                transactionReference: p.transactionReference || null,
+            }));
+            const paymentDetails = paymentRecords.length > 0
+                ? paymentRecords
+                    .map((p) => {
+                    const ref = p.transactionReference
+                        ? ` (${p.transactionReference})`
+                        : '';
+                    return `${p.paymentDate} · ${p.paymentMode}${ref} · INR ${p.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                })
+                    .join('; ')
+                : paidAmount > 0
+                    ? 'Direct / Manual Payment'
+                    : 'No payment recorded';
             const guestNames = Array.from(new Set(inv.items
                 .map((item) => item.trip?.booking?.guestName)
                 .filter(Boolean))).join(', ') || '.';
@@ -383,11 +415,17 @@ let ReportsService = class ReportsService {
                 igst: Number(inv.igstAmount),
                 cgst: Number(inv.cgstAmount),
                 sgst: Number(inv.sgstAmount),
-                total: Number(inv.totalAmount),
+                total,
+                paidAmount,
+                netBalance,
+                paymentStatus,
+                paymentRecords,
+                paymentDetails,
             };
         });
     }
     async generateBillRegisterPdf(query) {
+        const includePayments = Boolean(query.recordPayment);
         const data = await this.getBillRegisterData(query);
         const invoices = await this.prisma.invoice.findMany({
             where: {
@@ -493,9 +531,12 @@ let ReportsService = class ReportsService {
                     .font('Helvetica-Bold')
                     .fontSize(9.5)
                     .text(`Page No  ${pNum}`, 720, 18, { align: 'right', width: 95 });
-                doc.font('Helvetica-Bold').fontSize(13).text('Bill Register', 700, 38, {
+                doc
+                    .font('Helvetica-Bold')
+                    .fontSize(includePayments ? 12 : 13)
+                    .text(includePayments ? 'Bill & Payment Register' : 'Bill Register', 625, 38, {
                     align: 'right',
-                    width: 115,
+                    width: 190,
                     underline: true,
                 });
                 doc.moveTo(30, 68).lineTo(815, 68).lineWidth(0.5).stroke('#000000');
@@ -522,36 +563,71 @@ let ReportsService = class ReportsService {
                     const parts = query.monthOf.split('-');
                     dateFilterStr = `Month Of:-  ${parts[1]}/${parts[0]}`;
                 }
+                if (includePayments) {
+                    dateFilterStr += '   |   Includes Recorded Payments & Net Balance';
+                }
                 doc.font('Helvetica-Bold').fontSize(9.5).text(dateFilterStr, 30, 75);
                 doc.moveTo(30, 90).lineTo(815, 90).lineWidth(1).stroke('#000000');
             };
+            const formatInr = (val) => val.toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+            });
+            const rawColDefs = includePayments
+                ? [
+                    { key: 'sn', label: 'S.N', w: 22, align: 'center' },
+                    { key: 'billDate', label: 'Bill Date', w: 50, align: 'left' },
+                    { key: 'billNo', label: 'Bill No', w: 58, align: 'left' },
+                    { key: 'clientName', label: 'Client Name', w: 108, align: 'left' },
+                    { key: 'gstNo', label: 'GST No.', w: 72, align: 'left' },
+                    { key: 'basicAmt', label: 'Basic Amt', w: 52, align: 'right' },
+                    { key: 'ptTaxes', label: 'P/T/Tax', w: 46, align: 'right' },
+                    { key: 'igst', label: 'IGST', w: 42, align: 'right' },
+                    { key: 'cgst', label: 'CGST', w: 42, align: 'right' },
+                    { key: 'sgst', label: 'SGST', w: 42, align: 'right' },
+                    { key: 'total', label: 'Bill Total', w: 58, align: 'right' },
+                    { key: 'paidAmount', label: 'Paid Amt', w: 58, align: 'right' },
+                    { key: 'netBalance', label: 'Net Bal.', w: 58, align: 'right' },
+                    { key: 'payInfo', label: 'Payment Info', w: 77, align: 'left' },
+                ]
+                : [
+                    { key: 'sn', label: 'S.N', w: 25, align: 'center' },
+                    { key: 'billDate', label: 'Bill Date', w: 65, align: 'left' },
+                    { key: 'billNo', label: 'Bill No', w: 65, align: 'left' },
+                    { key: 'clientName', label: 'Client Name', w: 160, align: 'left' },
+                    { key: 'gstNo', label: 'GST No.', w: 110, align: 'left' },
+                    { key: 'basicAmt', label: 'Basic Amt', w: 65, align: 'right' },
+                    { key: 'ptTaxes', label: 'P/T/Taxes', w: 65, align: 'right' },
+                    { key: 'igst', label: 'IGST', w: 55, align: 'right' },
+                    { key: 'cgst', label: 'CGST', w: 55, align: 'right' },
+                    { key: 'sgst', label: 'SGST', w: 55, align: 'right' },
+                    { key: 'total', label: 'Total', w: 65, align: 'right' },
+                ];
+            let cursorX = 30;
+            const tableCols = rawColDefs.map((col) => {
+                const mapped = { ...col, x: cursorX };
+                cursorX += col.w;
+                return mapped;
+            });
+            const colByKey = new Map(tableCols.map((c) => [c.key, c]));
+            const dividerXs = tableCols.slice(1).map((c) => c.x);
             const drawTableHeader = (startY) => {
                 doc.rect(30, startY, 785, 20).fill('#F8FAFC').stroke('#000000');
-                doc.fillColor('#000000').font('Helvetica-Bold').fontSize(8.5);
-                const cols = [
-                    { label: 'S.N', x: 30, w: 25, align: 'center' },
-                    { label: 'Bill Date', x: 55, w: 65, align: 'left' },
-                    { label: 'Bill No', x: 120, w: 65, align: 'left' },
-                    { label: 'Client Name', x: 185, w: 160, align: 'left' },
-                    { label: 'GST No.', x: 345, w: 110, align: 'left' },
-                    { label: 'Basic Amt', x: 455, w: 65, align: 'right' },
-                    { label: 'P/T/Taxes', x: 520, w: 65, align: 'right' },
-                    { label: 'IGST', x: 585, w: 55, align: 'right' },
-                    { label: 'CGST', x: 640, w: 55, align: 'right' },
-                    { label: 'SGST', x: 695, w: 55, align: 'right' },
-                    { label: 'Total', x: 750, w: 65, align: 'right' },
-                ];
-                cols.forEach((col) => {
+                doc
+                    .fillColor('#000000')
+                    .font('Helvetica-Bold')
+                    .fontSize(includePayments ? 7.5 : 8.5);
+                tableCols.forEach((col) => {
                     doc.text(col.label, col.x + 3, startY + 6, {
                         width: col.w - 6,
                         align: col.align,
                     });
-                    if (col.x > 30) {
-                        doc
-                            .moveTo(col.x, startY)
-                            .lineTo(col.x, startY + 20)
-                            .stroke('#000000');
-                    }
+                });
+                dividerXs.forEach((xCoord) => {
+                    doc
+                        .moveTo(xCoord, startY)
+                        .lineTo(xCoord, startY + 20)
+                        .stroke('#000000');
                 });
             };
             drawHeader(pageNum);
@@ -564,21 +640,46 @@ let ReportsService = class ReportsService {
             let grandCgst = 0;
             let grandSgst = 0;
             let grandTotal = 0;
-            data.forEach((row, index) => {
+            let grandPaidAmt = 0;
+            let grandNetBalance = 0;
+            const rowFontSize = includePayments ? 7 : 8;
+            data.forEach((row) => {
                 grandBasicAmt += row.basicAmt;
                 grandPtTaxes += row.ptTaxes;
                 grandIgst += row.igst;
                 grandCgst += row.cgst;
                 grandSgst += row.sgst;
                 grandTotal += row.total;
-                doc.fontSize(8);
+                grandPaidAmt += row.paidAmount;
+                grandNetBalance += row.netBalance;
+                const payInfoText = includePayments
+                    ? row.paymentRecords.length > 0
+                        ? `${row.paymentStatus}\n${row.paymentRecords
+                            .map((p) => {
+                            const ref = p.transactionReference
+                                ? ` (${p.transactionReference})`
+                                : '';
+                            return `${p.paymentDate} ${p.paymentMode}${ref}`;
+                        })
+                            .join('\n')}`
+                        : row.paidAmount > 0
+                            ? `${row.paymentStatus} (Manual)`
+                            : row.paymentStatus
+                    : '';
+                doc.font('Helvetica').fontSize(rowFontSize);
+                const clientCol = colByKey.get('clientName');
+                const gstCol = colByKey.get('gstNo');
+                const payInfoCol = colByKey.get('payInfo');
                 const clientNameHeight = doc.heightOfString(row.clientName, {
-                    width: 160 - 6,
+                    width: clientCol.w - 6,
                 });
                 const gstNoHeight = doc.heightOfString(row.gstNo || '-', {
-                    width: 110 - 6,
+                    width: gstCol.w - 6,
                 });
-                const rowHeight = Math.max(18, clientNameHeight, gstNoHeight) + 6;
+                const payInfoHeight = payInfoCol
+                    ? doc.heightOfString(payInfoText, { width: payInfoCol.w - 6 })
+                    : 0;
+                const rowHeight = Math.max(18, clientNameHeight, gstNoHeight, payInfoHeight) + 6;
                 if (currentY + rowHeight > 520) {
                     doc.addPage();
                     pageNum++;
@@ -587,42 +688,49 @@ let ReportsService = class ReportsService {
                     drawTableHeader(tempY);
                     currentY = tempY + 20;
                 }
-                doc.fillColor('#000000').font('Helvetica').fontSize(8);
-                doc.text(row.sn.toString(), 30 + 3, currentY + 4, {
-                    width: 25 - 6,
-                    align: 'center',
+                doc.fillColor('#000000').font('Helvetica').fontSize(rowFontSize);
+                const cellValues = {
+                    sn: { text: row.sn.toString() },
+                    billDate: { text: row.billDate },
+                    billNo: { text: row.billNo },
+                    clientName: { text: row.clientName },
+                    gstNo: { text: row.gstNo || '-' },
+                    basicAmt: { text: formatInr(row.basicAmt) },
+                    ptTaxes: { text: formatInr(row.ptTaxes) },
+                    igst: { text: formatInr(row.igst) },
+                    cgst: { text: formatInr(row.cgst) },
+                    sgst: { text: formatInr(row.sgst) },
+                    total: { text: formatInr(row.total) },
+                    paidAmount: {
+                        text: formatInr(row.paidAmount),
+                        color: row.paidAmount > 0 ? '#047857' : '#475569',
+                    },
+                    netBalance: {
+                        text: formatInr(row.netBalance),
+                        color: row.netBalance > 0 ? '#B91C1C' : '#047857',
+                    },
+                    payInfo: {
+                        text: payInfoText,
+                        color: row.paymentStatus === 'PAID'
+                            ? '#047857'
+                            : row.paymentStatus === 'PARTIAL'
+                                ? '#B45309'
+                                : '#B91C1C',
+                    },
+                };
+                tableCols.forEach((col) => {
+                    const cell = cellValues[col.key];
+                    if (!cell)
+                        return;
+                    doc.fillColor(cell.color || '#000000');
+                    doc.text(cell.text, col.x + 3, currentY + 4, {
+                        width: col.w - 6,
+                        align: col.align,
+                    });
                 });
-                doc.text(row.billDate, 55 + 3, currentY + 4, { width: 65 - 6 });
-                doc.text(row.billNo, 120 + 3, currentY + 4, { width: 65 - 6 });
-                doc.text(row.clientName, 185 + 3, currentY + 4, { width: 160 - 6 });
-                doc.text(row.gstNo || '-', 345 + 3, currentY + 4, { width: 110 - 6 });
-                doc.text(row.basicAmt.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                }), 455 + 3, currentY + 4, { width: 65 - 6, align: 'right' });
-                doc.text(row.ptTaxes.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                }), 520 + 3, currentY + 4, { width: 65 - 6, align: 'right' });
-                doc.text(row.igst.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                }), 585 + 3, currentY + 4, { width: 55 - 6, align: 'right' });
-                doc.text(row.cgst.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                }), 640 + 3, currentY + 4, { width: 55 - 6, align: 'right' });
-                doc.text(row.sgst.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                }), 695 + 3, currentY + 4, { width: 55 - 6, align: 'right' });
-                doc.text(row.total.toLocaleString('en-IN', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                }), 750 + 3, currentY + 4, { width: 65 - 6, align: 'right' });
+                doc.fillColor('#000000');
                 doc.rect(30, currentY, 785, rowHeight).stroke('#000000');
-                const colsX = [55, 120, 185, 345, 455, 520, 585, 640, 695, 750];
-                colsX.forEach((xCoord) => {
+                dividerXs.forEach((xCoord) => {
                     doc
                         .moveTo(xCoord, currentY)
                         .lineTo(xCoord, currentY + rowHeight)
@@ -643,42 +751,99 @@ let ReportsService = class ReportsService {
                 .rect(30, currentY, 785, totalRowHeight)
                 .fill('#F1F5F9')
                 .stroke('#000000');
-            doc.fillColor('#000000').font('Helvetica-Bold').fontSize(8.5);
+            doc
+                .fillColor('#000000')
+                .font('Helvetica-Bold')
+                .fontSize(includePayments ? 7.5 : 8.5);
+            const firstNumericCol = colByKey.get('basicAmt');
             doc.text('TOTAL', 30 + 3, currentY + 5, {
-                width: 425 - 6,
+                width: firstNumericCol.x - 30 - 6,
                 align: 'right',
             });
-            const totalColsX = [55, 120, 185, 345, 455, 520, 585, 640, 695, 750];
-            totalColsX.forEach((xCoord) => {
+            dividerXs.forEach((xCoord) => {
                 doc
                     .moveTo(xCoord, currentY)
                     .lineTo(xCoord, currentY + totalRowHeight)
                     .stroke('#000000');
             });
-            doc.text(grandBasicAmt.toLocaleString('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            }), 455 + 3, currentY + 5, { width: 65 - 6, align: 'right' });
-            doc.text(grandPtTaxes.toLocaleString('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            }), 520 + 3, currentY + 5, { width: 65 - 6, align: 'right' });
-            doc.text(grandIgst.toLocaleString('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            }), 585 + 3, currentY + 5, { width: 55 - 6, align: 'right' });
-            doc.text(grandCgst.toLocaleString('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            }), 640 + 3, currentY + 5, { width: 55 - 6, align: 'right' });
-            doc.text(grandSgst.toLocaleString('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            }), 695 + 3, currentY + 5, { width: 55 - 6, align: 'right' });
-            doc.text(grandTotal.toLocaleString('en-IN', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            }), 750 + 3, currentY + 5, { width: 65 - 6, align: 'right' });
+            const totalValues = {
+                basicAmt: { text: formatInr(grandBasicAmt) },
+                ptTaxes: { text: formatInr(grandPtTaxes) },
+                igst: { text: formatInr(grandIgst) },
+                cgst: { text: formatInr(grandCgst) },
+                sgst: { text: formatInr(grandSgst) },
+                total: { text: formatInr(grandTotal) },
+                paidAmount: { text: formatInr(grandPaidAmt), color: '#047857' },
+                netBalance: {
+                    text: formatInr(grandNetBalance),
+                    color: grandNetBalance > 0 ? '#B91C1C' : '#047857',
+                },
+            };
+            tableCols.forEach((col) => {
+                const val = totalValues[col.key];
+                if (!val)
+                    return;
+                doc.fillColor(val.color || '#000000');
+                doc.text(val.text, col.x + 3, currentY + 5, {
+                    width: col.w - 6,
+                    align: col.align,
+                });
+            });
+            currentY += totalRowHeight;
+            if (includePayments) {
+                const summaryHeight = 36;
+                if (currentY + summaryHeight + 10 > 540) {
+                    doc.addPage();
+                    pageNum++;
+                    drawHeader(pageNum);
+                    currentY = 100;
+                }
+                else {
+                    currentY += 12;
+                }
+                doc
+                    .rect(30, currentY, 785, summaryHeight)
+                    .fill('#F8FAFC')
+                    .stroke('#94A3B8');
+                const summaryBoxes = [
+                    {
+                        label: 'TOTAL BILLS',
+                        value: `${data.length}`,
+                        color: '#0F172A',
+                        x: 42,
+                    },
+                    {
+                        label: 'GROSS BILLED AMOUNT',
+                        value: `INR ${formatInr(grandTotal)}`,
+                        color: '#0F172A',
+                        x: 190,
+                    },
+                    {
+                        label: 'TOTAL PAYMENT RECEIVED',
+                        value: `INR ${formatInr(grandPaidAmt)}`,
+                        color: '#047857',
+                        x: 405,
+                    },
+                    {
+                        label: 'NET BALANCE AMOUNT DUE',
+                        value: `INR ${formatInr(grandNetBalance)}`,
+                        color: grandNetBalance > 0 ? '#B91C1C' : '#047857',
+                        x: 620,
+                    },
+                ];
+                summaryBoxes.forEach((box) => {
+                    doc
+                        .fillColor('#64748B')
+                        .font('Helvetica-Bold')
+                        .fontSize(7)
+                        .text(box.label, box.x, currentY + 7);
+                    doc
+                        .fillColor(box.color)
+                        .font('Helvetica-Bold')
+                        .fontSize(10)
+                        .text(box.value, box.x, currentY + 18);
+                });
+            }
             doc.end();
         });
     }

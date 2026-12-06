@@ -5,6 +5,13 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 
+interface PaymentRecordSummary {
+  amount: number;
+  paymentDate: string;
+  paymentMode: string;
+  transactionReference: string | null;
+}
+
 interface BillRegisterRow {
   sn: number;
   id: string;
@@ -19,6 +26,11 @@ interface BillRegisterRow {
   cgst: number;
   sgst: number;
   total: number;
+  paidAmount: number;
+  netBalance: number;
+  paymentStatus: string;
+  paymentRecords: PaymentRecordSummary[];
+  paymentDetails: string;
 }
 
 interface DashboardUser {
@@ -61,6 +73,7 @@ export default function BillRegisterPage() {
   const [dutyDateFrom, setDutyDateFrom] = useState('');
   const [dutyDateTo, setDutyDateTo] = useState('');
   const [billCoverNo, setBillCoverNo] = useState('');
+  const [recordPayment, setRecordPayment] = useState(false);
 
   // Dropdown data options
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
@@ -78,7 +91,12 @@ export default function BillRegisterPage() {
     if (!token || !currentUser) {
       router.push('/login');
     } else {
-      void Promise.resolve().then(() => setUser(currentUser as DashboardUser));
+      const params = new URLSearchParams(window.location.search);
+      const shouldRecordPayment = params.get('recordPayment') === 'true';
+      void Promise.resolve().then(() => {
+        setUser(currentUser as DashboardUser);
+        if (shouldRecordPayment) setRecordPayment(true);
+      });
     }
   }, [router]);
 
@@ -127,6 +145,7 @@ export default function BillRegisterPage() {
     if (dutyDateFrom) params.append('dutyDateFrom', dutyDateFrom);
     if (dutyDateTo) params.append('dutyDateTo', dutyDateTo);
     if (billCoverNo) params.append('billCoverNo', billCoverNo);
+    if (recordPayment) params.append('recordPayment', 'true');
     return params.toString();
   };
 
@@ -212,6 +231,7 @@ export default function BillRegisterPage() {
     setDutyDateFrom('');
     setDutyDateTo('');
     setBillCoverNo('');
+    setRecordPayment(false);
     setResults([]);
     setSearched(false);
     setError(null);
@@ -226,6 +246,8 @@ export default function BillRegisterPage() {
   const totalCgst = results.reduce((sum, r) => sum + r.cgst, 0);
   const totalSgst = results.reduce((sum, r) => sum + r.sgst, 0);
   const totalGrand = results.reduce((sum, r) => sum + r.total, 0);
+  const totalPaid = results.reduce((sum, r) => sum + (r.paidAmount || 0), 0);
+  const totalNetBalance = results.reduce((sum, r) => sum + (r.netBalance || 0), 0);
 
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-8">
@@ -258,43 +280,62 @@ export default function BillRegisterPage() {
           Bill Cover Filters
         </h3>
 
-        {/* GST / Services Tax Radios */}
-        <div className="space-y-2">
-          <label className="block text-xs font-bold text-[#64748B] uppercase tracking-wide">
-            Service Tax & GST Type
-          </label>
-          <div className="flex items-center gap-6 text-sm font-medium text-[#0F172A]">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="gstOption"
-                checked={gstOption === 'SERVICES_TAX'}
-                onChange={() => setGstOption('SERVICES_TAX')}
-                className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
-              />
-              <span>Services Tax</span>
+        {/* GST / Services Tax Radios & Record Payment Checkbox */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-[#64748B] uppercase tracking-wide">
+              Service Tax & GST Type
             </label>
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="gstOption"
-                checked={gstOption === 'GST'}
-                onChange={() => setGstOption('GST')}
-                className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
-              />
-              <span>GST</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="radio"
-                name="gstOption"
-                checked={gstOption === 'BOTH'}
-                onChange={() => setGstOption('BOTH')}
-                className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
-              />
-              <span>BOTH</span>
-            </label>
+            <div className="flex items-center gap-6 text-sm font-medium text-[#0F172A]">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="radio"
+                  name="gstOption"
+                  checked={gstOption === 'SERVICES_TAX'}
+                  onChange={() => setGstOption('SERVICES_TAX')}
+                  className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
+                />
+                <span>Services Tax</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="radio"
+                  name="gstOption"
+                  checked={gstOption === 'GST'}
+                  onChange={() => setGstOption('GST')}
+                  className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
+                />
+                <span>GST</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="radio"
+                  name="gstOption"
+                  checked={gstOption === 'BOTH'}
+                  onChange={() => setGstOption('BOTH')}
+                  className="w-4 h-4 text-blue-600 focus:ring-blue-500 border-slate-300"
+                />
+                <span>BOTH</span>
+              </label>
+            </div>
           </div>
+
+          <label className="flex items-start gap-2.5 bg-white border border-[#E2E8F0] hover:border-blue-300 rounded-lg px-4 py-2.5 cursor-pointer select-none shadow-sm transition">
+            <input
+              type="checkbox"
+              checked={recordPayment}
+              onChange={(e) => setRecordPayment(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+            />
+            <div>
+              <span className="block text-xs font-bold text-[#0F172A] uppercase tracking-wide">
+                Record Payment
+              </span>
+              <span className="block text-[11px] text-[#64748B]">
+                Show payment received, payment details & net balance per bill
+              </span>
+            </div>
+          </label>
         </div>
 
         {/* Inputs Grid */}
@@ -494,14 +535,37 @@ export default function BillRegisterPage() {
       {/* Grid Results Section */}
       {searched && (
         <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden shadow-sm space-y-4">
-          <div className="p-4 bg-slate-50 border-b border-[#E2E8F0] flex items-center justify-between">
+          <div className="p-4 bg-slate-50 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-xs font-bold text-[#0F172A] uppercase tracking-wider">
-              Bill Register Result Grid
+              {recordPayment ? 'Bill & Payment Register Result Grid' : 'Bill Register Result Grid'}
             </h3>
             <span className="text-xs bg-blue-50 text-blue-600 font-bold px-2.5 py-1 rounded-md border border-blue-200">
               Matched: {results.length} bills
             </span>
           </div>
+
+          {recordPayment && results.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 px-4 pt-2">
+              <div className="bg-slate-50 border border-[#E2E8F0] rounded-lg p-3">
+                <div className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Gross Billed Amount</div>
+                <div className="text-base font-bold text-[#0F172A] mt-0.5">
+                  INR {totalGrand.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div className="bg-emerald-50/40 border border-emerald-200 rounded-lg p-3">
+                <div className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Total Payment Received</div>
+                <div className="text-base font-bold text-emerald-700 mt-0.5">
+                  INR {totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div className="bg-rose-50/40 border border-rose-200 rounded-lg p-3">
+                <div className="text-[10px] font-bold text-rose-700 uppercase tracking-wider">Total Net Balance Due</div>
+                <div className={`text-base font-bold mt-0.5 ${totalNetBalance > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                  INR {totalNetBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
@@ -518,6 +582,13 @@ export default function BillRegisterPage() {
                   <th className="py-2.5 px-4 text-right">CGST</th>
                   <th className="py-2.5 px-4 text-right">SGST</th>
                   <th className="py-2.5 px-4 text-right">Total</th>
+                  {recordPayment && (
+                    <>
+                      <th className="py-2.5 px-4 text-right text-emerald-700">Payment Received</th>
+                      <th className="py-2.5 px-4 text-right text-rose-700">Net Balance</th>
+                      <th className="py-2.5 px-4">Payment Info</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]/80 text-[#0F172A] font-medium">
@@ -534,11 +605,37 @@ export default function BillRegisterPage() {
                     <td className="py-3 px-4 text-right text-slate-500">{row.cgst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="py-3 px-4 text-right text-slate-500">{row.sgst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="py-3 px-4 text-right font-bold text-slate-900 bg-slate-50/20">INR {row.total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    {recordPayment && (
+                      <>
+                        <td className="py-3 px-4 text-right font-semibold text-emerald-700">
+                          INR {(row.paidAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className={`py-3 px-4 text-right font-bold ${(row.netBalance || 0) > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          INR {(row.netBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-3 px-4 min-w-[170px]">
+                          <span
+                            className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              row.paymentStatus === 'PAID'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : row.paymentStatus === 'PARTIAL'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {row.paymentStatus}
+                          </span>
+                          <div className="text-[10px] text-[#64748B] mt-1 leading-snug">
+                            {row.paymentDetails}
+                          </div>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
                 {results.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="py-8 text-center text-slate-400 font-semibold">
+                    <td colSpan={recordPayment ? 14 : 11} className="py-8 text-center text-slate-400 font-semibold">
                       No matching invoices found. Try adjusting filter criteria.
                     </td>
                   </tr>
@@ -552,6 +649,19 @@ export default function BillRegisterPage() {
                     <td className="py-3 px-4 text-right">INR {totalCgst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="py-3 px-4 text-right">INR {totalSgst.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="py-3 px-4 text-right text-blue-600">INR {totalGrand.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    {recordPayment && (
+                      <>
+                        <td className="py-3 px-4 text-right text-emerald-700">
+                          INR {totalPaid.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className={`py-3 px-4 text-right ${totalNetBalance > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          INR {totalNetBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 text-[10px]">
+                          {results.filter((r) => r.paymentStatus === 'PAID').length}/{results.length} Paid
+                        </td>
+                      </>
+                    )}
                   </tr>
                 )}
               </tbody>

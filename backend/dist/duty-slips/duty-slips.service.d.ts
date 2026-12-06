@@ -370,6 +370,9 @@ export declare class DutySlipsService {
         packageHours: import("@prisma/client/runtime/library").Decimal | null;
         pricingSnapshot: import("@prisma/client/runtime/library").JsonValue | null;
     }>;
+    getVehicleLastKm(vehicleId: string): Promise<{
+        lastEndKm: number;
+    }>;
     update(id: string, dto: UpdateDutySlipDto): Promise<{
         driver: {
             id: string;

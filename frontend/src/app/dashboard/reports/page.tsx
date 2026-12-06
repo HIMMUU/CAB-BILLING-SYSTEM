@@ -112,6 +112,7 @@ export default function ReportsPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [includeRecordPayment, setIncludeRecordPayment] = useState(false);
 
   useEffect(() => {
     const token = api.getToken();
@@ -490,14 +491,31 @@ export default function ReportsPage() {
           <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/60 rounded-xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-[#0F172A]">Compliant GST & Services Tax Registers</h4>
-              <p className="text-xs text-[#64748B]">Generate formal bill registers, print customer summary covers, and export PDF tax reports with custom filters.</p>
+              <p className="text-xs text-[#64748B]">Generate formal bill registers, print customer summary covers, and export PDF tax reports with payment received & net balance breakdowns.</p>
             </div>
-            <button
-              onClick={() => router.push('/dashboard/reports/bill-register')}
-              className="py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm transition shrink-0 self-start md:self-auto"
-            >
-              Configure & Export Register
-            </button>
+            <div className="flex flex-wrap items-center gap-3 shrink-0 self-start md:self-auto">
+              <label className="flex items-center gap-2 bg-white border border-blue-200 rounded-lg px-3 py-2 cursor-pointer select-none shadow-sm">
+                <input
+                  type="checkbox"
+                  checked={includeRecordPayment}
+                  onChange={(e) => setIncludeRecordPayment(e.target.checked)}
+                  className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 cursor-pointer"
+                />
+                <span className="text-xs font-bold text-[#0F172A]">Record Payment</span>
+              </label>
+              <button
+                onClick={() =>
+                  router.push(
+                    includeRecordPayment
+                      ? '/dashboard/reports/bill-register?recordPayment=true'
+                      : '/dashboard/reports/bill-register',
+                  )
+                }
+                className="py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm transition shrink-0"
+              >
+                Configure & Export Register
+              </button>
+            </div>
           </div>
 
           {/* Revenue aggregate cards */}

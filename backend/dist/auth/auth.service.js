@@ -47,6 +47,7 @@ const common_1 = require("@nestjs/common");
 const jwt_1 = require("@nestjs/jwt");
 const prisma_service_1 = require("../prisma/prisma.service");
 const bcrypt = __importStar(require("bcryptjs"));
+const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60;
 let AuthService = class AuthService {
     constructor(prisma, jwtService) {
         this.prisma = prisma;
@@ -149,6 +150,14 @@ let AuthService = class AuthService {
             if (payload.type !== 'refresh') {
                 throw new common_1.UnauthorizedException('Invalid token type');
             }
+            const sessionExpiresAt = typeof payload.sessionExpiresAt === 'number'
+                ? payload.sessionExpiresAt
+                : typeof payload.exp === 'number'
+                    ? payload.exp * 1000
+                    : null;
+            if (sessionExpiresAt === null || sessionExpiresAt <= Date.now()) {
+                throw new common_1.UnauthorizedException('Session has expired');
+            }
             const user = await this.prisma.user.findUnique({
                 where: { id: payload.sub },
                 include: {
@@ -158,13 +167,17 @@ let AuthService = class AuthService {
             if (!user || user.status !== 'ACTIVE') {
                 throw new common_1.UnauthorizedException('User no longer exists or is inactive');
             }
-            return this.generateTokensAndUser(user);
+            return this.generateTokensAndUser(user, sessionExpiresAt);
         }
         catch (e) {
             throw new common_1.UnauthorizedException('Invalid or expired refresh token');
         }
     }
-    generateTokensAndUser(user) {
+    generateTokensAndUser(user, sessionExpiresAt = Date.now() + SESSION_DURATION_SECONDS * 1000) {
+        const expiresIn = Math.floor((sessionExpiresAt - Date.now()) / 1000);
+        if (expiresIn <= 0) {
+            throw new common_1.UnauthorizedException('Session has expired');
+        }
         const accessPayload = {
             sub: user.id,
             userId: user.id,
@@ -172,20 +185,20 @@ let AuthService = class AuthService {
             role: user.role,
             tenantId: user.tenantId,
             type: 'access',
+            sessionExpiresAt,
         };
         const refreshPayload = {
             sub: user.id,
             email: user.email,
             type: 'refresh',
+            sessionExpiresAt,
         };
-        const accessToken = this.jwtService.sign(accessPayload);
-        const refreshToken = this.jwtService.sign(refreshPayload, {
-            expiresIn: '7d',
-        });
+        const accessToken = this.jwtService.sign(accessPayload, { expiresIn });
+        const refreshToken = this.jwtService.sign(refreshPayload, { expiresIn });
         return {
             accessToken,
             refreshToken,
-            expiresIn: 900,
+            expiresIn,
             user: {
                 id: user.id,
                 firstName: user.firstName,

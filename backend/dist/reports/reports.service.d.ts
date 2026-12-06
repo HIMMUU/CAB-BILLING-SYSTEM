@@ -76,6 +76,7 @@ export declare class ReportsService {
         dutyDateTo?: string;
         monthOf?: string;
         billCoverNo?: string;
+        recordPayment?: boolean;
     }): Promise<{
         sn: number;
         id: string;
@@ -90,6 +91,16 @@ export declare class ReportsService {
         cgst: number;
         sgst: number;
         total: number;
+        paidAmount: number;
+        netBalance: number;
+        paymentStatus: string;
+        paymentRecords: {
+            amount: number;
+            paymentDate: string;
+            paymentMode: string;
+            transactionReference: string | null;
+        }[];
+        paymentDetails: string;
     }[]>;
     generateBillRegisterPdf(query: {
         gstOption?: string;
@@ -106,6 +117,7 @@ export declare class ReportsService {
         dutyDateTo?: string;
         monthOf?: string;
         billCoverNo?: string;
+        recordPayment?: boolean;
     }): Promise<Buffer>;
     getDutySlipRegisterData(query: {
         customerId?: string;

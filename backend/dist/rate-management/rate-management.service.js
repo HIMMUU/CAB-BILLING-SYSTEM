@@ -55,6 +55,9 @@ let RateManagementService = class RateManagementService {
     }
     async createRateCard(dto) {
         const tenantId = this.getTenantId();
+        if (dto.customPackages?.length && !dto.customerId) {
+            throw new common_1.BadRequestException('Custom packages must be associated with a customer.');
+        }
         if (dto.customerId) {
             const customer = await this.prisma.customer.findUnique({
                 where: { id: dto.customerId },
@@ -63,18 +66,15 @@ let RateManagementService = class RateManagementService {
                 throw new common_1.NotFoundException('Customer not found');
             }
         }
-        const baseRate = dto.fullDayRate ?? dto.halfDayRate ?? 0;
-        const baseKm = dto.fullKm ?? dto.minKm ?? dto.includedKm ?? 80.0;
-        const baseHr = dto.fullHr ?? dto.minHr ?? 8.0;
         const rateCard = await this.prisma.rateCard.create({
             data: {
                 tenantId,
                 customerId: dto.customerId || null,
                 clientType: dto.clientType,
                 vehicleCategoryId: dto.vehicleCategoryId,
-                halfDayRate: dto.halfDayRate ?? baseRate,
-                fullDayRate: dto.fullDayRate ?? baseRate,
-                includedKm: dto.includedKm ?? baseKm,
+                halfDayRate: dto.halfDayRate ?? 0,
+                fullDayRate: dto.fullDayRate ?? 0,
+                includedKm: dto.includedKm ?? dto.fullKm ?? 80,
                 extraKmRate: dto.extraKmRate ?? 0,
                 extraHourRate: dto.extraHourRate ?? 0,
                 minKmPerDay: dto.minKmPerDay ?? 0,
@@ -83,15 +83,18 @@ let RateManagementService = class RateManagementService {
                 nightCharge: dto.nightCharge ?? 0,
                 nightStartTime: dto.nightStartTime || '23:00',
                 nightEndTime: dto.nightEndTime || '05:00',
-                minHr: dto.minHr ?? baseHr,
-                minKm: dto.minKm ?? baseKm,
-                fullHr: dto.fullHr ?? baseHr,
-                fullKm: dto.fullKm ?? baseKm,
-                outstationNightCharge: dto.outstationNightCharge ?? 0,
-                effectiveFrom: dto.effectiveFrom
-                    ? new Date(dto.effectiveFrom)
-                    : new Date(),
-                status: dto.status || 'ACTIVE',
+                minHr: dto.minHr ?? 4,
+                minKm: dto.minKm ?? 40,
+                fullHr: dto.fullHr ?? 8,
+                fullKm: dto.fullKm ?? 80,
+                outstationNightCharge: 0,
+                customPackages: (dto.customPackages ?? []).map(({ id, includedKm, includedHours, rate }) => ({
+                    id,
+                    includedKm,
+                    includedHours,
+                    rate,
+                })),
+                status: 'ACTIVE',
             },
             include: {
                 customer: true,
@@ -115,11 +118,6 @@ let RateManagementService = class RateManagementService {
         if (query.vehicleCategoryId && query.vehicleCategoryId !== 'ALL') {
             where.vehicleCategoryId = query.vehicleCategoryId;
         }
-        if (query.effectiveDate) {
-            where.effectiveFrom = {
-                lte: new Date(query.effectiveDate),
-            };
-        }
         if (query.search) {
             where.OR = [
                 {
@@ -138,7 +136,7 @@ let RateManagementService = class RateManagementService {
                 where,
                 skip,
                 take: limit,
-                orderBy: { effectiveFrom: 'desc' },
+                orderBy: { updatedAt: 'desc' },
                 include: {
                     customer: true,
                     vehicleCategory: true,
@@ -170,6 +168,15 @@ let RateManagementService = class RateManagementService {
     }
     async updateRateCard(id, dto) {
         const oldRateCard = await this.findOneRateCard(id);
+        const customerId = dto.customerId !== undefined ? dto.customerId : oldRateCard.customerId;
+        const customPackages = dto.customPackages !== undefined
+            ? dto.customPackages
+            : Array.isArray(oldRateCard.customPackages)
+                ? oldRateCard.customPackages
+                : [];
+        if (customPackages.length > 0 && !customerId) {
+            throw new common_1.BadRequestException('Custom packages must be associated with a customer.');
+        }
         const updateData = {};
         if (dto.customerId !== undefined)
             updateData.customerId = dto.customerId || null;
@@ -207,12 +214,14 @@ let RateManagementService = class RateManagementService {
             updateData.fullHr = dto.fullHr;
         if (dto.fullKm !== undefined)
             updateData.fullKm = dto.fullKm;
-        if (dto.outstationNightCharge !== undefined)
-            updateData.outstationNightCharge = dto.outstationNightCharge;
-        if (dto.effectiveFrom !== undefined)
-            updateData.effectiveFrom = new Date(dto.effectiveFrom);
-        if (dto.status !== undefined)
-            updateData.status = dto.status;
+        updateData.outstationNightCharge = 0;
+        if (dto.customPackages !== undefined)
+            updateData.customPackages = dto.customPackages.map(({ id: packageId, includedKm, includedHours, rate }) => ({
+                id: packageId,
+                includedKm,
+                includedHours,
+                rate,
+            }));
         const rateCard = await this.prisma.rateCard.update({
             where: { id },
             data: updateData,
@@ -248,8 +257,10 @@ let RateManagementService = class RateManagementService {
                 minKm: rateCard.minKm,
                 fullHr: rateCard.fullHr,
                 fullKm: rateCard.fullKm,
-                outstationNightCharge: rateCard.outstationNightCharge,
-                effectiveFrom: new Date(),
+                outstationNightCharge: 0,
+                customPackages: Array.isArray(rateCard.customPackages)
+                    ? rateCard.customPackages
+                    : [],
                 status: 'ACTIVE',
             },
             include: {
@@ -274,7 +285,7 @@ let RateManagementService = class RateManagementService {
                 customer: true,
                 vehicleCategory: true,
             },
-            orderBy: { effectiveFrom: 'desc' },
+            orderBy: { updatedAt: 'desc' },
         });
         const headers = [
             'Client Type',
@@ -289,7 +300,6 @@ let RateManagementService = class RateManagementService {
             'Outstation Rate/KM',
             'Driver Allowance',
             'Night Charge',
-            'Effective From',
             'Status',
         ];
         const rows = rateCards.map((rc) => [
@@ -305,7 +315,6 @@ let RateManagementService = class RateManagementService {
             rc.outstationRatePerKm.toString(),
             rc.driverAllowance.toString(),
             rc.nightCharge.toString(),
-            rc.effectiveFrom.toISOString().split('T')[0],
             rc.status,
         ]);
         const csvContent = [

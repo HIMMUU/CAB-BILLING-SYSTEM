@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantContextService } from '../common/context/tenant-context.service';
 import { CreateRateCardDto } from './dto/create-rate-card.dto';
@@ -18,34 +19,6 @@ export declare class RateManagementService {
         updatedAt: Date;
     }[]>;
     createRateCard(dto: CreateRateCardDto): Promise<{
-        customer: {
-            id: string;
-            name: string;
-            status: string;
-            createdAt: Date;
-            updatedAt: Date;
-            tenantId: string;
-            email: string | null;
-            companyName: string | null;
-            type: import(".prisma/client").$Enums.CustomerType;
-            gstNumber: string | null;
-            phone: string;
-            billingAddress: string;
-            creditLimit: import("@prisma/client/runtime/library").Decimal;
-            paymentTerms: string | null;
-            clientType: string;
-            cgstRate: import("@prisma/client/runtime/library").Decimal;
-            sgstRate: import("@prisma/client/runtime/library").Decimal;
-            igstRate: import("@prisma/client/runtime/library").Decimal;
-            isRcm: boolean;
-        } | null;
-        vehicleCategory: {
-            id: string;
-            name: string;
-            createdAt: Date;
-            updatedAt: Date;
-        };
-    } & {
         id: string;
         status: string;
         createdAt: Date;
@@ -54,23 +27,23 @@ export declare class RateManagementService {
         clientType: string;
         customerId: string | null;
         vehicleCategoryId: string;
-        halfDayRate: import("@prisma/client/runtime/library").Decimal;
-        fullDayRate: import("@prisma/client/runtime/library").Decimal;
-        includedKm: import("@prisma/client/runtime/library").Decimal;
-        extraKmRate: import("@prisma/client/runtime/library").Decimal;
-        extraHourRate: import("@prisma/client/runtime/library").Decimal;
-        minKmPerDay: import("@prisma/client/runtime/library").Decimal;
-        outstationRatePerKm: import("@prisma/client/runtime/library").Decimal;
-        driverAllowance: import("@prisma/client/runtime/library").Decimal;
-        nightCharge: import("@prisma/client/runtime/library").Decimal;
+        halfDayRate: Prisma.Decimal;
+        fullDayRate: Prisma.Decimal;
+        includedKm: Prisma.Decimal;
+        extraKmRate: Prisma.Decimal;
+        extraHourRate: Prisma.Decimal;
+        minKmPerDay: Prisma.Decimal;
+        outstationRatePerKm: Prisma.Decimal;
+        driverAllowance: Prisma.Decimal;
+        nightCharge: Prisma.Decimal;
         nightStartTime: string | null;
         nightEndTime: string | null;
         effectiveFrom: Date;
-        minHr: import("@prisma/client/runtime/library").Decimal;
-        minKm: import("@prisma/client/runtime/library").Decimal;
-        fullHr: import("@prisma/client/runtime/library").Decimal;
-        fullKm: import("@prisma/client/runtime/library").Decimal;
-        outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
+        minHr: Prisma.Decimal;
+        minKm: Prisma.Decimal;
+        fullHr: Prisma.Decimal;
+        fullKm: Prisma.Decimal;
+        outstationNightCharge: Prisma.Decimal;
     }>;
     findAllRateCards(query: {
         page?: number;
@@ -79,7 +52,6 @@ export declare class RateManagementService {
         clientType?: string;
         customerId?: string;
         vehicleCategoryId?: string;
-        effectiveDate?: string;
     }): Promise<{
         data: ({
             customer: {
@@ -95,12 +67,12 @@ export declare class RateManagementService {
                 gstNumber: string | null;
                 phone: string;
                 billingAddress: string;
-                creditLimit: import("@prisma/client/runtime/library").Decimal;
+                creditLimit: Prisma.Decimal;
                 paymentTerms: string | null;
                 clientType: string;
-                cgstRate: import("@prisma/client/runtime/library").Decimal;
-                sgstRate: import("@prisma/client/runtime/library").Decimal;
-                igstRate: import("@prisma/client/runtime/library").Decimal;
+                cgstRate: Prisma.Decimal;
+                sgstRate: Prisma.Decimal;
+                igstRate: Prisma.Decimal;
                 isRcm: boolean;
             } | null;
             vehicleCategory: {
@@ -118,23 +90,23 @@ export declare class RateManagementService {
             clientType: string;
             customerId: string | null;
             vehicleCategoryId: string;
-            halfDayRate: import("@prisma/client/runtime/library").Decimal;
-            fullDayRate: import("@prisma/client/runtime/library").Decimal;
-            includedKm: import("@prisma/client/runtime/library").Decimal;
-            extraKmRate: import("@prisma/client/runtime/library").Decimal;
-            extraHourRate: import("@prisma/client/runtime/library").Decimal;
-            minKmPerDay: import("@prisma/client/runtime/library").Decimal;
-            outstationRatePerKm: import("@prisma/client/runtime/library").Decimal;
-            driverAllowance: import("@prisma/client/runtime/library").Decimal;
-            nightCharge: import("@prisma/client/runtime/library").Decimal;
+            halfDayRate: Prisma.Decimal;
+            fullDayRate: Prisma.Decimal;
+            includedKm: Prisma.Decimal;
+            extraKmRate: Prisma.Decimal;
+            extraHourRate: Prisma.Decimal;
+            minKmPerDay: Prisma.Decimal;
+            outstationRatePerKm: Prisma.Decimal;
+            driverAllowance: Prisma.Decimal;
+            nightCharge: Prisma.Decimal;
             nightStartTime: string | null;
             nightEndTime: string | null;
             effectiveFrom: Date;
-            minHr: import("@prisma/client/runtime/library").Decimal;
-            minKm: import("@prisma/client/runtime/library").Decimal;
-            fullHr: import("@prisma/client/runtime/library").Decimal;
-            fullKm: import("@prisma/client/runtime/library").Decimal;
-            outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
+            minHr: Prisma.Decimal;
+            minKm: Prisma.Decimal;
+            fullHr: Prisma.Decimal;
+            fullKm: Prisma.Decimal;
+            outstationNightCharge: Prisma.Decimal;
         })[];
         meta: {
             total: number;
@@ -157,12 +129,12 @@ export declare class RateManagementService {
             gstNumber: string | null;
             phone: string;
             billingAddress: string;
-            creditLimit: import("@prisma/client/runtime/library").Decimal;
+            creditLimit: Prisma.Decimal;
             paymentTerms: string | null;
             clientType: string;
-            cgstRate: import("@prisma/client/runtime/library").Decimal;
-            sgstRate: import("@prisma/client/runtime/library").Decimal;
-            igstRate: import("@prisma/client/runtime/library").Decimal;
+            cgstRate: Prisma.Decimal;
+            sgstRate: Prisma.Decimal;
+            igstRate: Prisma.Decimal;
             isRcm: boolean;
         } | null;
         vehicleCategory: {
@@ -180,23 +152,23 @@ export declare class RateManagementService {
         clientType: string;
         customerId: string | null;
         vehicleCategoryId: string;
-        halfDayRate: import("@prisma/client/runtime/library").Decimal;
-        fullDayRate: import("@prisma/client/runtime/library").Decimal;
-        includedKm: import("@prisma/client/runtime/library").Decimal;
-        extraKmRate: import("@prisma/client/runtime/library").Decimal;
-        extraHourRate: import("@prisma/client/runtime/library").Decimal;
-        minKmPerDay: import("@prisma/client/runtime/library").Decimal;
-        outstationRatePerKm: import("@prisma/client/runtime/library").Decimal;
-        driverAllowance: import("@prisma/client/runtime/library").Decimal;
-        nightCharge: import("@prisma/client/runtime/library").Decimal;
+        halfDayRate: Prisma.Decimal;
+        fullDayRate: Prisma.Decimal;
+        includedKm: Prisma.Decimal;
+        extraKmRate: Prisma.Decimal;
+        extraHourRate: Prisma.Decimal;
+        minKmPerDay: Prisma.Decimal;
+        outstationRatePerKm: Prisma.Decimal;
+        driverAllowance: Prisma.Decimal;
+        nightCharge: Prisma.Decimal;
         nightStartTime: string | null;
         nightEndTime: string | null;
         effectiveFrom: Date;
-        minHr: import("@prisma/client/runtime/library").Decimal;
-        minKm: import("@prisma/client/runtime/library").Decimal;
-        fullHr: import("@prisma/client/runtime/library").Decimal;
-        fullKm: import("@prisma/client/runtime/library").Decimal;
-        outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
+        minHr: Prisma.Decimal;
+        minKm: Prisma.Decimal;
+        fullHr: Prisma.Decimal;
+        fullKm: Prisma.Decimal;
+        outstationNightCharge: Prisma.Decimal;
     }>;
     updateRateCard(id: string, dto: UpdateRateCardDto): Promise<{
         customer: {
@@ -212,12 +184,12 @@ export declare class RateManagementService {
             gstNumber: string | null;
             phone: string;
             billingAddress: string;
-            creditLimit: import("@prisma/client/runtime/library").Decimal;
+            creditLimit: Prisma.Decimal;
             paymentTerms: string | null;
             clientType: string;
-            cgstRate: import("@prisma/client/runtime/library").Decimal;
-            sgstRate: import("@prisma/client/runtime/library").Decimal;
-            igstRate: import("@prisma/client/runtime/library").Decimal;
+            cgstRate: Prisma.Decimal;
+            sgstRate: Prisma.Decimal;
+            igstRate: Prisma.Decimal;
             isRcm: boolean;
         } | null;
         vehicleCategory: {
@@ -235,53 +207,25 @@ export declare class RateManagementService {
         clientType: string;
         customerId: string | null;
         vehicleCategoryId: string;
-        halfDayRate: import("@prisma/client/runtime/library").Decimal;
-        fullDayRate: import("@prisma/client/runtime/library").Decimal;
-        includedKm: import("@prisma/client/runtime/library").Decimal;
-        extraKmRate: import("@prisma/client/runtime/library").Decimal;
-        extraHourRate: import("@prisma/client/runtime/library").Decimal;
-        minKmPerDay: import("@prisma/client/runtime/library").Decimal;
-        outstationRatePerKm: import("@prisma/client/runtime/library").Decimal;
-        driverAllowance: import("@prisma/client/runtime/library").Decimal;
-        nightCharge: import("@prisma/client/runtime/library").Decimal;
+        halfDayRate: Prisma.Decimal;
+        fullDayRate: Prisma.Decimal;
+        includedKm: Prisma.Decimal;
+        extraKmRate: Prisma.Decimal;
+        extraHourRate: Prisma.Decimal;
+        minKmPerDay: Prisma.Decimal;
+        outstationRatePerKm: Prisma.Decimal;
+        driverAllowance: Prisma.Decimal;
+        nightCharge: Prisma.Decimal;
         nightStartTime: string | null;
         nightEndTime: string | null;
         effectiveFrom: Date;
-        minHr: import("@prisma/client/runtime/library").Decimal;
-        minKm: import("@prisma/client/runtime/library").Decimal;
-        fullHr: import("@prisma/client/runtime/library").Decimal;
-        fullKm: import("@prisma/client/runtime/library").Decimal;
-        outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
+        minHr: Prisma.Decimal;
+        minKm: Prisma.Decimal;
+        fullHr: Prisma.Decimal;
+        fullKm: Prisma.Decimal;
+        outstationNightCharge: Prisma.Decimal;
     }>;
     cloneRateCard(id: string): Promise<{
-        customer: {
-            id: string;
-            name: string;
-            status: string;
-            createdAt: Date;
-            updatedAt: Date;
-            tenantId: string;
-            email: string | null;
-            companyName: string | null;
-            type: import(".prisma/client").$Enums.CustomerType;
-            gstNumber: string | null;
-            phone: string;
-            billingAddress: string;
-            creditLimit: import("@prisma/client/runtime/library").Decimal;
-            paymentTerms: string | null;
-            clientType: string;
-            cgstRate: import("@prisma/client/runtime/library").Decimal;
-            sgstRate: import("@prisma/client/runtime/library").Decimal;
-            igstRate: import("@prisma/client/runtime/library").Decimal;
-            isRcm: boolean;
-        } | null;
-        vehicleCategory: {
-            id: string;
-            name: string;
-            createdAt: Date;
-            updatedAt: Date;
-        };
-    } & {
         id: string;
         status: string;
         createdAt: Date;
@@ -290,23 +234,23 @@ export declare class RateManagementService {
         clientType: string;
         customerId: string | null;
         vehicleCategoryId: string;
-        halfDayRate: import("@prisma/client/runtime/library").Decimal;
-        fullDayRate: import("@prisma/client/runtime/library").Decimal;
-        includedKm: import("@prisma/client/runtime/library").Decimal;
-        extraKmRate: import("@prisma/client/runtime/library").Decimal;
-        extraHourRate: import("@prisma/client/runtime/library").Decimal;
-        minKmPerDay: import("@prisma/client/runtime/library").Decimal;
-        outstationRatePerKm: import("@prisma/client/runtime/library").Decimal;
-        driverAllowance: import("@prisma/client/runtime/library").Decimal;
-        nightCharge: import("@prisma/client/runtime/library").Decimal;
+        halfDayRate: Prisma.Decimal;
+        fullDayRate: Prisma.Decimal;
+        includedKm: Prisma.Decimal;
+        extraKmRate: Prisma.Decimal;
+        extraHourRate: Prisma.Decimal;
+        minKmPerDay: Prisma.Decimal;
+        outstationRatePerKm: Prisma.Decimal;
+        driverAllowance: Prisma.Decimal;
+        nightCharge: Prisma.Decimal;
         nightStartTime: string | null;
         nightEndTime: string | null;
         effectiveFrom: Date;
-        minHr: import("@prisma/client/runtime/library").Decimal;
-        minKm: import("@prisma/client/runtime/library").Decimal;
-        fullHr: import("@prisma/client/runtime/library").Decimal;
-        fullKm: import("@prisma/client/runtime/library").Decimal;
-        outstationNightCharge: import("@prisma/client/runtime/library").Decimal;
+        minHr: Prisma.Decimal;
+        minKm: Prisma.Decimal;
+        fullHr: Prisma.Decimal;
+        fullKm: Prisma.Decimal;
+        outstationNightCharge: Prisma.Decimal;
     }>;
     removeRateCard(id: string): Promise<{
         success: boolean;
@@ -319,9 +263,9 @@ export declare class RateManagementService {
         tenantId: string;
         effectiveFrom: Date;
         taxName: string;
-        cgst: import("@prisma/client/runtime/library").Decimal;
-        sgst: import("@prisma/client/runtime/library").Decimal;
-        igst: import("@prisma/client/runtime/library").Decimal;
+        cgst: Prisma.Decimal;
+        sgst: Prisma.Decimal;
+        igst: Prisma.Decimal;
         isActive: boolean;
     }>;
     findAllTaxConfigs(): Promise<{
@@ -331,9 +275,9 @@ export declare class RateManagementService {
         tenantId: string;
         effectiveFrom: Date;
         taxName: string;
-        cgst: import("@prisma/client/runtime/library").Decimal;
-        sgst: import("@prisma/client/runtime/library").Decimal;
-        igst: import("@prisma/client/runtime/library").Decimal;
+        cgst: Prisma.Decimal;
+        sgst: Prisma.Decimal;
+        igst: Prisma.Decimal;
         isActive: boolean;
     }[]>;
     findOneTaxConfig(id: string): Promise<{
@@ -343,9 +287,9 @@ export declare class RateManagementService {
         tenantId: string;
         effectiveFrom: Date;
         taxName: string;
-        cgst: import("@prisma/client/runtime/library").Decimal;
-        sgst: import("@prisma/client/runtime/library").Decimal;
-        igst: import("@prisma/client/runtime/library").Decimal;
+        cgst: Prisma.Decimal;
+        sgst: Prisma.Decimal;
+        igst: Prisma.Decimal;
         isActive: boolean;
     }>;
     updateTaxConfig(id: string, dto: UpdateTaxConfigDto): Promise<{
@@ -355,9 +299,9 @@ export declare class RateManagementService {
         tenantId: string;
         effectiveFrom: Date;
         taxName: string;
-        cgst: import("@prisma/client/runtime/library").Decimal;
-        sgst: import("@prisma/client/runtime/library").Decimal;
-        igst: import("@prisma/client/runtime/library").Decimal;
+        cgst: Prisma.Decimal;
+        sgst: Prisma.Decimal;
+        igst: Prisma.Decimal;
         isActive: boolean;
     }>;
     activateTaxConfig(id: string): Promise<{
@@ -367,9 +311,9 @@ export declare class RateManagementService {
         tenantId: string;
         effectiveFrom: Date;
         taxName: string;
-        cgst: import("@prisma/client/runtime/library").Decimal;
-        sgst: import("@prisma/client/runtime/library").Decimal;
-        igst: import("@prisma/client/runtime/library").Decimal;
+        cgst: Prisma.Decimal;
+        sgst: Prisma.Decimal;
+        igst: Prisma.Decimal;
         isActive: boolean;
     }>;
     removeTaxConfig(id: string): Promise<{
@@ -390,8 +334,8 @@ export declare class RateManagementService {
         action: string;
         entityName: string;
         entityId: string;
-        oldValues: import("@prisma/client/runtime/library").JsonValue | null;
-        newValues: import("@prisma/client/runtime/library").JsonValue | null;
+        oldValues: Prisma.JsonValue | null;
+        newValues: Prisma.JsonValue | null;
         ipAddress: string | null;
     })[]>;
 }
