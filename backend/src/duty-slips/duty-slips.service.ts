@@ -3,12 +3,14 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import * as path from 'path';
 import * as fs from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantContextService } from '../common/context/tenant-context.service';
+import { syncTripFromDutySlipInTx } from '../invoices/invoice-calc.util';
 import { CreateDutySlipDto } from './dto/create-duty-slip.dto';
 import { UpdateDutySlipDto } from './dto/update-duty-slip.dto';
 import {
@@ -22,6 +24,8 @@ import PDFDocument from 'pdfkit';
 
 @Injectable()
 export class DutySlipsService {
+  private readonly logger = new Logger(DutySlipsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly tenantContext?: TenantContextService,
@@ -715,6 +719,18 @@ export class DutySlipsService {
       targetStatus = DutySlipStatus.FILLED;
     }
 
+    // Prevent silently downgrading a CLOSED duty slip (which has a Trip / Invoice) to FILLED or DRAFT
+    if (
+      slip.status === DutySlipStatus.CLOSED &&
+      slip.trip &&
+      targetStatus !== DutySlipStatus.CLOSED
+    ) {
+      this.logger.warn(
+        `[InvoiceSync] Prevented status downgrade of CLOSED duty slip ${slip.dutySlipNumber} (${slip.id}) from CLOSED to ${targetStatus} because a linked Trip (${slip.trip.id}) exists. Keeping status CLOSED so invoice calculations stay consistent.`,
+      );
+      targetStatus = DutySlipStatus.CLOSED;
+    }
+
     // Sanitize guest name and salutation
     const hasGuestUpdate = dto.guestName !== undefined || dto.guestSalutation !== undefined;
     const cleanGuestName = dto.guestName !== undefined
@@ -724,70 +740,124 @@ export class DutySlipsService {
       ? (cleanGuestName ? (dto.guestSalutation && dto.guestSalutation.trim() ? dto.guestSalutation.trim() : null) : null)
       : undefined;
 
-    // Update guest fields on Booking if any are provided
-    if (
-      hasGuestUpdate ||
-      dto.bookingBy !== undefined ||
-      dto.remarks !== undefined ||
-      dto.pickupLocation !== undefined ||
-      dto.dropLocation !== undefined ||
-      dto.tripType !== undefined
-    ) {
-      await this.prisma.booking.update({
-        where: { id: slip.bookingId },
+    const changedFields: string[] = [];
+    const syncCandidateKeys: Array<keyof UpdateDutySlipDto> = [
+      'startKm',
+      'endKm',
+      'startDateTime',
+      'endDateTime',
+      'toll',
+      'parking',
+      'nightCharges',
+      'driverAllowance',
+      'extraCharges',
+      'stateTax',
+      'mcd',
+      'baseFare',
+    ];
+    for (const key of syncCandidateKeys) {
+      if (dto[key] !== undefined) changedFields.push(key);
+    }
+    const explicitPricingSnapshot = dto.pricingSnapshot !== undefined;
+
+    return this.prisma.$transaction(async (tx) => {
+      // Update guest/route fields on Booking if any are provided
+      if (
+        hasGuestUpdate ||
+        dto.bookingBy !== undefined ||
+        dto.remarks !== undefined ||
+        dto.pickupLocation !== undefined ||
+        dto.dropLocation !== undefined ||
+        dto.tripType !== undefined
+      ) {
+        await tx.booking.update({
+          where: { id: slip.bookingId },
+          data: {
+            guestName: cleanGuestName,
+            guestSalutation: cleanGuestSalutation,
+            bookingBy: dto.bookingBy,
+            pickupLocation: dto.pickupLocation !== undefined ? dto.pickupLocation : undefined,
+            dropLocation: dto.dropLocation !== undefined ? dto.dropLocation : undefined,
+            tripType: dto.tripType !== undefined ? (dto.tripType as any) : undefined,
+            remarks: dto.remarks,
+          },
+        });
+      }
+
+      await tx.dutySlip.update({
+        where: { id },
         data: {
+          reportingTime: dto.reportingTime
+            ? new Date(dto.reportingTime)
+            : undefined,
+          startKm: dto.startKm,
+          endKm: dto.endKm,
+          toll: dto.toll,
+          parking: dto.parking,
+          nightCharges: dto.nightCharges,
+          driverAllowance: dto.driverAllowance,
+          extraCharges: dto.extraCharges,
+          startDateTime: dto.startDateTime
+            ? new Date(dto.startDateTime)
+            : undefined,
+          endDateTime: dto.endDateTime ? new Date(dto.endDateTime) : undefined,
+          stateTax: dto.stateTax,
+          mcd: dto.mcd,
+          status: targetStatus,
+          employeeId: dto.employeeId,
+          driverId: dto.driverId,
+          vehicleId: dto.vehicleId,
           guestName: cleanGuestName,
           guestSalutation: cleanGuestSalutation,
-          bookingBy: dto.bookingBy,
-          pickupLocation: dto.pickupLocation !== undefined ? dto.pickupLocation : undefined,
-          dropLocation: dto.dropLocation !== undefined ? dto.dropLocation : undefined,
-          tripType: dto.tripType !== undefined ? (dto.tripType as any) : undefined,
-          remarks: dto.remarks,
+          carGroup: dto.carGroup !== undefined ? dto.carGroup : undefined,
+          rateCardId: dto.rateCardId !== undefined ? dto.rateCardId : undefined,
+          billingMode: dto.billingMode !== undefined ? dto.billingMode : undefined,
+          baseFare: dto.baseFare !== undefined ? dto.baseFare : undefined,
+          extraKmRate: dto.extraKmRate !== undefined ? dto.extraKmRate : undefined,
+          extraHourRate: dto.extraHourRate !== undefined ? dto.extraHourRate : undefined,
+          packageKm: dto.packageKm !== undefined ? dto.packageKm : undefined,
+          packageHours: dto.packageHours !== undefined ? dto.packageHours : undefined,
+          remarks: dto.remarks !== undefined ? dto.remarks : undefined,
+          pricingSnapshot: dto.pricingSnapshot !== undefined ? dto.pricingSnapshot : undefined,
         },
       });
-    }
 
-    return this.prisma.dutySlip.update({
-      where: { id },
-      data: {
-        reportingTime: dto.reportingTime
-          ? new Date(dto.reportingTime)
-          : undefined,
-        startKm: dto.startKm,
-        endKm: dto.endKm,
-        toll: dto.toll,
-        parking: dto.parking,
-        nightCharges: dto.nightCharges,
-        driverAllowance: dto.driverAllowance,
-        extraCharges: dto.extraCharges,
-        startDateTime: dto.startDateTime
-          ? new Date(dto.startDateTime)
-          : undefined,
-        endDateTime: dto.endDateTime ? new Date(dto.endDateTime) : undefined,
-        stateTax: dto.stateTax,
-        mcd: dto.mcd,
-        status: targetStatus,
-        employeeId: dto.employeeId,
-        driverId: dto.driverId,
-        vehicleId: dto.vehicleId,
-        guestName: cleanGuestName,
-        guestSalutation: cleanGuestSalutation,
-        carGroup: dto.carGroup !== undefined ? dto.carGroup : undefined,
-        rateCardId: dto.rateCardId !== undefined ? dto.rateCardId : undefined,
-        billingMode: dto.billingMode !== undefined ? dto.billingMode : undefined,
-        baseFare: dto.baseFare !== undefined ? dto.baseFare : undefined,
-        extraKmRate: dto.extraKmRate !== undefined ? dto.extraKmRate : undefined,
-        extraHourRate: dto.extraHourRate !== undefined ? dto.extraHourRate : undefined,
-        packageKm: dto.packageKm !== undefined ? dto.packageKm : undefined,
-        packageHours: dto.packageHours !== undefined ? dto.packageHours : undefined,
-        remarks: dto.remarks !== undefined ? dto.remarks : undefined,
-        pricingSnapshot: dto.pricingSnapshot !== undefined ? dto.pricingSnapshot : undefined,
-      },
-      include: {
-        booking: { include: { customer: true } },
-        driver: true,
-        vehicle: true,
-      },
+      // Immediately propagate edits on a duty slip that has a Trip into Trip, InvoiceItem, and Invoice
+      if (slip.trip && (changedFields.length > 0 || explicitPricingSnapshot)) {
+        await syncTripFromDutySlipInTx(tx, id, {
+          force: true,
+          changedFields,
+          explicitPricingSnapshot,
+          logger: this.logger,
+          reasonPrefix: `DutySlip ${slip.dutySlipNumber} updated via PATCH /duty-slips/${id}`,
+        });
+      }
+
+      return tx.dutySlip.findUnique({
+        where: { id },
+        include: {
+          booking: { include: { customer: true } },
+          driver: true,
+          vehicle: true,
+          trip: {
+            include: {
+              invoiceItems: {
+                select: {
+                  invoiceId: true,
+                  amount: true,
+                  invoice: {
+                    select: {
+                      id: true,
+                      invoiceNumber: true,
+                      status: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
     });
   }
 

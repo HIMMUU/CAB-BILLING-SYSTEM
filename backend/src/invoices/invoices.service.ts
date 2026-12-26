@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 import * as path from 'path';
 import * as fs from 'fs';
@@ -14,8 +15,11 @@ import {
   InvoiceDutySlipAction,
 } from './dto/cancel-invoice.dto';
 import {
+  computeInvoiceTotals,
+  computeTripSubtotal,
   mergePricingSnapshot,
   recalculateInvoiceInTx,
+  syncTripFromDutySlipInTx,
 } from './invoice-calc.util';
 import { InvoiceStatus, TripType } from '@prisma/client';
 import { TripsService } from '../trips/trips.service';
@@ -23,6 +27,8 @@ import PDFDocument from 'pdfkit';
 
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tripsService: TripsService,
@@ -377,101 +383,114 @@ export class InvoicesService {
     });
   }
 
+  private async healInvoiceIfDrifted(invoice: any): Promise<{ repaired: boolean; reasons: string[] }> {
+    if (!invoice || !Array.isArray(invoice.items) || invoice.items.length === 0) {
+      return { repaired: false, reasons: [] };
+    }
+
+    const reasons: string[] = [];
+    let syncedAnyTrip = false;
+
+    const driftedSlips = invoice.items
+      .map((item: any) => item.trip)
+      .filter((trip: any) => {
+        const ds = trip?.dutySlip;
+        if (!ds?.updatedAt || !trip?.updatedAt) return false;
+        const slipNewer =
+          new Date(ds.updatedAt).getTime() - new Date(trip.updatedAt).getTime() >
+          1000;
+        if (!slipNewer) return false;
+        // Pre-check actual numeric charge/km drift before opening a DB transaction
+        const diff = (a: unknown, b: unknown) =>
+          Math.abs(Number(a || 0) - Number(b || 0)) > 0.009;
+        const isOutstation = trip.booking?.tripType === TripType.OUTSTATION;
+        const snap =
+          ds.pricingSnapshot &&
+          typeof ds.pricingSnapshot === 'object' &&
+          !Array.isArray(ds.pricingSnapshot)
+            ? (ds.pricingSnapshot as Record<string, unknown>)
+            : null;
+        const flexDiff =
+          snap?.isFlexible === true && Array.isArray(snap.items)
+            ? diff(
+                snap.items.reduce(
+                  (s: number, it: any) => s + (Number(it?.amount) || 0),
+                  0,
+                ),
+                trip.baseFareCharged,
+              )
+            : false;
+        return (
+          flexDiff ||
+          diff(ds.toll, trip.toll) ||
+          diff(ds.parking, trip.parking) ||
+          diff(ds.stateTax, trip.stateTaxCharged) ||
+          diff(ds.mcd, trip.mcdCharged) ||
+          diff(ds.driverAllowance, trip.driverAllowance) ||
+          diff(isOutstation ? 0 : ds.nightCharges, trip.nightChargesCharged) ||
+          diff(ds.extraCharges, trip.miscChargesCharged) ||
+          diff(ds.startKm, trip.startKm) ||
+          (ds.endKm !== null && ds.endKm !== undefined && diff(ds.endKm, trip.endKm))
+        );
+      });
+
+    const computedPreview = computeInvoiceTotals(invoice);
+    if (driftedSlips.length === 0 && !computedPreview.hasDrift) {
+      return { repaired: false, reasons: [] };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const trip of driftedSlips) {
+        const res = await syncTripFromDutySlipInTx(tx, trip.dutySlip.id, {
+          force: false,
+          logger: this.logger,
+          reasonPrefix: `Auto-healing DutySlip ${trip.dutySlip.dutySlipNumber} (updated after Trip) while loading Invoice ${invoice.invoiceNumber}`,
+        });
+        if (res.synced) {
+          syncedAnyTrip = true;
+          reasons.push(...res.reasons);
+        }
+      }
+
+      if (syncedAnyTrip || computedPreview.hasDrift) {
+        if (computedPreview.reasons.length > 0) {
+          reasons.push(...computedPreview.reasons);
+        }
+        await recalculateInvoiceInTx(tx, invoice.id, this.logger);
+      }
+    });
+
+    if (reasons.length > 0) {
+      this.logger.warn(
+        `[InvoiceSync] Repaired Invoice ${invoice.invoiceNumber} (${invoice.id}) on read. Root causes: ${reasons.join(' | ')}`,
+      );
+    }
+
+    return { repaired: syncedAnyTrip || computedPreview.hasDrift, reasons };
+  }
+
   recalculateInvoiceFields(invoice: any) {
     if (!invoice || !invoice.items || invoice.items.length === 0) {
       return invoice;
     }
 
-    let baseFare = 0;
-    let extraKmCharges = 0;
-    let extraHourCharges = 0;
-    let toll = 0;
-    let parking = 0;
-    let nightCharges = 0;
-    let miscCharges = 0;
-    let stateTax = 0;
-    let mcd = 0;
+    const computed = computeInvoiceTotals(invoice);
+    const syncedItems = invoice.items.map((item: any) =>
+      item.trip
+        ? { ...item, amount: computeTripSubtotal(item.trip) }
+        : item,
+    );
 
-    for (const item of invoice.items) {
-      const trip = item.trip;
-      if (!trip) continue;
-
-      baseFare += Number(trip.baseFareCharged || 0);
-      extraKmCharges += Number(trip.extraKmCharged || 0);
-      extraHourCharges += Number(trip.extraHoursCharged || 0);
-      toll += Number(trip.toll || 0);
-      parking += Number(trip.parking || 0);
-      stateTax += Number(trip.stateTaxCharged || 0);
-      mcd += Number(trip.mcdCharged || 0);
-      nightCharges += Number(trip.nightChargesCharged || 0);
-      miscCharges +=
-        Number(trip.driverAllowance || 0) +
-        Number(trip.miscChargesCharged || trip.extraCharges || 0);
+    if (computed.hasDrift && computed.reasons.length > 0) {
+      this.logger.warn(
+        `[InvoiceSync] Detected drift while formatting Invoice ${invoice.invoiceNumber} (${invoice.id}): ${computed.reasons.join(' | ')}`,
+      );
     }
-
-    // Base fare definition per user: base cab hire charge + extra km + extra hour
-    const totalBaseFare = baseFare + extraKmCharges + extraHourCharges;
-    const discount = Math.min(
-      Math.max(0, Number(invoice.discount || 0)),
-      totalBaseFare,
-    );
-
-    const subtotal =
-      baseFare +
-      extraKmCharges +
-      extraHourCharges +
-      toll +
-      parking +
-      stateTax +
-      mcd +
-      nightCharges +
-      miscCharges;
-
-    const nonTaxableExtras = toll + parking + mcd + stateTax;
-    const gstTaxableAmount = Math.max(
-      0,
-      subtotal - discount - nonTaxableExtras,
-    );
-
-    const cgstRate = Number(invoice.cgstRate || 0);
-    const sgstRate = Number(invoice.sgstRate || 0);
-    const igstRate = Number(invoice.igstRate || 0);
-
-    const cgstAmount = (gstTaxableAmount * cgstRate) / 100;
-    const sgstAmount = (gstTaxableAmount * sgstRate) / 100;
-    const igstAmount = (gstTaxableAmount * igstRate) / 100;
-    const totalTax = cgstAmount + sgstAmount + igstAmount;
-    const isRcm = !!invoice.isRcm;
-    const totalAmount = isRcm
-      ? subtotal - discount
-      : subtotal - discount + totalTax;
-    const dueAmount = Math.max(
-      0,
-      totalAmount - Number(invoice.paidAmount || 0),
-    );
 
     return {
       ...invoice,
-      baseFare,
-      extraKmCharges,
-      extraHourCharges,
-      discount,
-      toll,
-      parking,
-      stateTax,
-      mcd,
-      nightCharges,
-      miscCharges,
-      subtotal,
-      cgstRate,
-      cgstAmount,
-      sgstRate,
-      sgstAmount,
-      igstRate,
-      igstAmount,
-      totalTax,
-      totalAmount,
-      dueAmount,
+      items: syncedItems,
+      ...computed.fields,
     };
   }
 
@@ -542,7 +561,31 @@ export class InvoicesService {
       }),
     ]);
 
-    const mappedData = data.map((inv) => this.recalculateInvoiceFields(inv));
+    const mappedData = await Promise.all(
+      data.map(async (inv) => {
+        const healResult = await this.healInvoiceIfDrifted(inv);
+        if (healResult.repaired) {
+          const fresh = await this.prisma.invoice.findUnique({
+            where: { id: inv.id },
+            include: {
+              customer: true,
+              items: {
+                include: {
+                  trip: {
+                    include: {
+                      booking: { include: { customer: true } },
+                      dutySlip: { include: { driver: true, vehicle: true } },
+                    },
+                  },
+                },
+              },
+            },
+          });
+          if (fresh) return this.recalculateInvoiceFields(fresh);
+        }
+        return this.recalculateInvoiceFields(inv);
+      }),
+    );
 
     return {
       data: mappedData,
@@ -589,6 +632,36 @@ export class InvoicesService {
       throw new NotFoundException('Invoice not found');
     }
 
+    const healResult = await this.healInvoiceIfDrifted(invoice);
+    if (healResult.repaired) {
+      const fresh = await this.prisma.invoice.findUnique({
+        where: { id },
+        include: {
+          customer: true,
+          items: {
+            include: {
+              trip: {
+                include: {
+                  booking: { include: { customer: true } },
+                  dutySlip: { include: { driver: true, vehicle: true } },
+                },
+              },
+            },
+          },
+          payments: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+      if (fresh) {
+        return {
+          ...this.recalculateInvoiceFields(fresh),
+          syncInfo: {
+            repaired: true,
+            reasons: healResult.reasons,
+          },
+        };
+      }
+    }
+
     return this.recalculateInvoiceFields(invoice);
   }
 
@@ -596,10 +669,51 @@ export class InvoicesService {
     return this.prisma.$transaction(async (tx) => {
       const invoice = await tx.invoice.findUnique({
         where: { id },
+        include: {
+          items: {
+            include: {
+              trip: {
+                include: {
+                  booking: true,
+                  dutySlip: true,
+                },
+              },
+            },
+          },
+        },
       });
       if (!invoice) {
         throw new NotFoundException('Invoice not found');
       }
+
+      // First heal any duty slips edited more recently than their trips
+      for (const item of invoice.items || []) {
+        if (item.trip?.dutySlip?.id) {
+          await syncTripFromDutySlipInTx(tx, item.trip.dutySlip.id, {
+            force: false,
+            logger: this.logger,
+            reasonPrefix: `Syncing DutySlip ${item.trip.dutySlip.dutySlipNumber} before updating Invoice ${invoice.invoiceNumber}`,
+          });
+        }
+      }
+
+      // Re-read fresh items after optional trip sync so totals never use stale invoice columns
+      const freshInvoice = await tx.invoice.findUnique({
+        where: { id },
+        include: {
+          items: {
+            include: {
+              trip: {
+                include: {
+                  booking: true,
+                  dutySlip: true,
+                },
+              },
+            },
+          },
+        },
+      });
+      if (!freshInvoice) throw new NotFoundException('Invoice not found');
 
       const data: any = {};
       if (dto.status !== undefined) data.status = dto.status;
@@ -610,83 +724,48 @@ export class InvoicesService {
       if (dto.cgstRate !== undefined) data.cgstRate = dto.cgstRate;
       if (dto.sgstRate !== undefined) data.sgstRate = dto.sgstRate;
       if (dto.igstRate !== undefined) data.igstRate = dto.igstRate;
+      if (dto.discount !== undefined) data.discount = Math.max(0, Number(dto.discount));
 
-      const baseFare = Number(invoice.baseFare || 0);
-      const extraKm = Number(invoice.extraKmCharges || 0);
-      const extraHourCharges = Number((invoice as any).extraHourCharges || 0);
-      const totalBaseFare = baseFare + extraKm + extraHourCharges;
-
-      let discount =
-        dto.discount !== undefined
-          ? Math.max(0, Number(dto.discount))
-          : Number((invoice as any).discount || 0);
-      if (totalBaseFare > 0) {
-        discount = Math.min(discount, totalBaseFare);
-      }
-      data.discount = discount;
-
-      const subtotal = Number(invoice.subtotal);
-      const toll = Number(invoice.toll || 0);
-      const parking = Number(invoice.parking || 0);
-      const mcd = Number(invoice.mcd || 0);
-      const stateTax = Number(invoice.stateTax || 0);
-      const nonTaxableExtras = toll + parking + mcd + stateTax;
-      const gstTaxableAmount = Math.max(
-        0,
-        subtotal - discount - nonTaxableExtras,
-      );
-
-      const cgstRate =
-        dto.cgstRate !== undefined
-          ? dto.cgstRate
-          : Number(invoice.cgstRate || 0);
-      const sgstRate =
-        dto.sgstRate !== undefined
-          ? dto.sgstRate
-          : Number(invoice.sgstRate || 0);
-      const igstRate =
-        dto.igstRate !== undefined
-          ? dto.igstRate
-          : Number(invoice.igstRate || 0);
-
-      const cgstAmount = (gstTaxableAmount * cgstRate) / 100;
-      const sgstAmount = (gstTaxableAmount * sgstRate) / 100;
-      const igstAmount = (gstTaxableAmount * igstRate) / 100;
-      const totalTax = cgstAmount + sgstAmount + igstAmount;
-
-      data.cgstAmount = cgstAmount;
-      data.sgstAmount = sgstAmount;
-      data.igstAmount = igstAmount;
-      data.totalTax = totalTax;
-
-      const isRcm = dto.isRcm !== undefined ? dto.isRcm : !!invoice.isRcm;
-      const totalAmount = isRcm
-        ? subtotal - discount
-        : subtotal - discount + totalTax;
-      data.totalAmount = totalAmount;
-
-      const currentPaid = Number(invoice.paidAmount);
+      const currentPaid = Number(freshInvoice.paidAmount);
       const newPaid =
         dto.paidAmount !== undefined ? dto.paidAmount : currentPaid;
       const diff = newPaid - currentPaid;
-
       if (dto.paidAmount !== undefined) {
         data.paidAmount = newPaid;
       }
-      const dueAmount = Math.max(0, totalAmount - newPaid);
-      data.dueAmount = dueAmount;
 
-      if (dto.status === undefined) {
-        if (dueAmount === 0 && totalAmount > 0) {
-          data.status = InvoiceStatus.PAID;
-        } else if (newPaid > 0) {
-          data.status = InvoiceStatus.PARTIALLY_PAID;
-        } else if (
-          invoice.status !== (InvoiceStatus as any).CANCELLED &&
-          invoice.status !== InvoiceStatus.VOID
-        ) {
-          data.status = InvoiceStatus.UNPAID;
-        }
+      const previewInput = {
+        ...freshInvoice,
+        isRcm: dto.isRcm !== undefined ? dto.isRcm : freshInvoice.isRcm,
+        cgstRate: dto.cgstRate !== undefined ? dto.cgstRate : freshInvoice.cgstRate,
+        sgstRate: dto.sgstRate !== undefined ? dto.sgstRate : freshInvoice.sgstRate,
+        igstRate: dto.igstRate !== undefined ? dto.igstRate : freshInvoice.igstRate,
+        discount: dto.discount !== undefined ? Math.max(0, Number(dto.discount)) : freshInvoice.discount,
+        paidAmount: newPaid,
+      };
+      const computed = computeInvoiceTotals(previewInput);
+
+      for (const itemUpd of computed.itemUpdates) {
+        await tx.invoiceItem.update({
+          where: { id: itemUpd.id },
+          data: {
+            amount: itemUpd.amount,
+            ...(itemUpd.description !== undefined
+              ? { description: itemUpd.description }
+              : {}),
+          },
+        });
+      }
+
+      Object.assign(data, computed.fields);
+
+      if (dto.status !== undefined) {
+        data.status = dto.status;
+      } else if (
+        freshInvoice.status === InvoiceStatus.CANCELLED ||
+        freshInvoice.status === InvoiceStatus.VOID
+      ) {
+        data.status = freshInvoice.status;
       }
 
       const updated = await tx.invoice.update({
@@ -989,121 +1068,10 @@ export class InvoicesService {
   }
 
   async recalculateAndSaveInvoice(invoiceId: string) {
-    const invoice = await this.prisma.invoice.findUnique({
-      where: { id: invoiceId },
-      include: {
-        customer: true,
-        items: {
-          include: {
-            trip: true,
-          },
-        },
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      return recalculateInvoiceInTx(tx, invoiceId, this.logger);
     });
-    if (!invoice) throw new NotFoundException('Invoice not found');
-
-    let baseFare = 0;
-    let extraKmCharges = 0;
-    let extraHourCharges = 0;
-    let toll = 0;
-    let parking = 0;
-    let stateTax = 0;
-    let mcd = 0;
-    let nightCharges = 0;
-    let miscCharges = 0;
-
-    for (const item of invoice.items) {
-      const trip = item.trip;
-      if (!trip) continue;
-      baseFare += Number(trip.baseFareCharged || 0);
-      extraKmCharges += Number(trip.extraKmCharged || 0);
-      extraHourCharges += Number(trip.extraHoursCharged || 0);
-      toll += Number(trip.toll || 0);
-      parking += Number(trip.parking || 0);
-      stateTax += Number(trip.stateTaxCharged || 0);
-      mcd += Number(trip.mcdCharged || 0);
-      nightCharges += Number(trip.nightChargesCharged || 0);
-      miscCharges +=
-        Number(trip.driverAllowance || 0) +
-        Number(trip.miscChargesCharged || trip.extraCharges || 0);
-    }
-
-    const totalBaseFare = baseFare + extraKmCharges + extraHourCharges;
-    const discount = Math.min(
-      Math.max(0, Number((invoice as any).discount || 0)),
-      totalBaseFare,
-    );
-
-    const subtotal =
-      baseFare +
-      extraKmCharges +
-      extraHourCharges +
-      toll +
-      parking +
-      stateTax +
-      mcd +
-      nightCharges +
-      miscCharges;
-
-    const nonTaxableExtras = toll + parking + mcd + stateTax;
-    const gstTaxableAmount = Math.max(
-      0,
-      subtotal - discount - nonTaxableExtras,
-    );
-    const cgstRate = Number(invoice.cgstRate || 0);
-    const sgstRate = Number(invoice.sgstRate || 0);
-    const igstRate = Number(invoice.igstRate || 0);
-
-    const cgstAmount = (gstTaxableAmount * cgstRate) / 100;
-    const sgstAmount = (gstTaxableAmount * sgstRate) / 100;
-    const igstAmount = (gstTaxableAmount * igstRate) / 100;
-    const totalTax = cgstAmount + sgstAmount + igstAmount;
-
-    const isRcm = !!invoice.isRcm;
-    const totalAmount = isRcm
-      ? subtotal - discount
-      : subtotal - discount + totalTax;
-    const paidAmount = Number(invoice.paidAmount || 0);
-    const dueAmount = Math.max(0, totalAmount - paidAmount);
-
-    let status = invoice.status;
-    if (
-      status !== (InvoiceStatus as any).CANCELLED &&
-      status !== InvoiceStatus.VOID
-    ) {
-      if (dueAmount === 0 && totalAmount > 0) {
-        status = InvoiceStatus.PAID;
-      } else if (paidAmount > 0) {
-        status = InvoiceStatus.PARTIALLY_PAID;
-      } else {
-        status = InvoiceStatus.UNPAID;
-      }
-    }
-
-    await this.prisma.invoice.update({
-      where: { id: invoiceId },
-      data: {
-        baseFare,
-        extraKmCharges,
-        extraHourCharges,
-        discount,
-        toll,
-        parking,
-        stateTax,
-        mcd,
-        nightCharges,
-        miscCharges,
-        subtotal,
-        cgstAmount,
-        sgstAmount,
-        igstAmount,
-        totalTax,
-        totalAmount,
-        dueAmount,
-        status,
-      } as any,
-    });
-
+    if (!updated) throw new NotFoundException('Invoice not found');
     return this.findOne(invoiceId);
   }
 
@@ -1149,8 +1117,42 @@ export class InvoicesService {
       throw new NotFoundException('Invoice not found');
     }
 
+    // Heal drifted trip/invoice totals before generating PDF so printed bill matches UI & DB
+    const healResult = await this.healInvoiceIfDrifted(invoice);
+    const freshInvoice = healResult.repaired
+      ? (await this.prisma.invoice.findUnique({
+          where: { id },
+          include: {
+            customer: true,
+            items: {
+              include: {
+                trip: {
+                  include: {
+                    booking: {
+                      include: {
+                        customer: {
+                          include: {
+                            rateCards: {
+                              include: { vehicleCategory: true },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    dutySlip: {
+                      include: { driver: true, vehicle: true },
+                    },
+                  },
+                },
+              },
+            },
+            payments: { orderBy: { createdAt: 'desc' } },
+          },
+        })) || invoice
+      : invoice;
+
     const tenant = await this.prisma.tenant.findUnique({
-      where: { id: invoice.tenantId },
+      where: { id: freshInvoice.tenantId },
     });
 
     const tenantRateCards = await this.prisma.rateCard.findMany({
@@ -1374,7 +1376,7 @@ export class InvoicesService {
         })(),
       ]);
 
-    const parsedInvoice = this.recalculateInvoiceFields(invoice);
+    const parsedInvoice = this.recalculateInvoiceFields(freshInvoice);
 
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ margin: 50, size: 'A4' });

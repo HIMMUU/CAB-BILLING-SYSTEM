@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CloseTripDto } from './dto/close-trip.dto';
+import { recalculateInvoiceInTx } from '../invoices/invoice-calc.util';
 import {
   DutySlipStatus,
   BookingStatus,
@@ -368,102 +369,9 @@ export class TripsService {
   }
 
   async recalculateInvoice(invoiceId: string, tx: any) {
-    // 1. Fetch invoice with customer and items
-    const invoice = await tx.invoice.findUnique({
-      where: { id: invoiceId },
-      include: {
-        customer: true,
-        items: {
-          include: {
-            trip: true,
-          },
-        },
-      },
-    });
-
-    if (!invoice) return;
-
-    // 2. Aggregate charges from all Trip records
-    let baseFare = 0;
-    let extraKm = 0;
-    let toll = 0;
-    let parking = 0;
-    let stateTax = 0;
-    let mcd = 0;
-    let nightCharges = 0;
-    let miscCharges = 0;
-
-    for (const item of invoice.items) {
-      const trip = item.trip;
-      if (!trip) continue;
-      baseFare += Number(trip.baseFareCharged || 0);
-      extraKm += Number(trip.extraKmCharged || 0);
-      toll += Number(trip.toll || 0);
-      parking += Number(trip.parking || 0);
-      stateTax += Number(trip.stateTaxCharged || 0);
-      mcd += Number(trip.mcdCharged || 0);
-      nightCharges += Number(trip.nightChargesCharged || 0);
-      miscCharges +=
-        Number(trip.extraHoursCharged || 0) +
-        Number(trip.driverAllowance || 0) +
-        Number(trip.miscChargesCharged || trip.extraCharges || 0);
-    }
-
-    const subtotal =
-      baseFare +
-      extraKm +
-      toll +
-      parking +
-      stateTax +
-      mcd +
-      nightCharges +
-      miscCharges;
-
-    // 3. Calculate Taxes based on GST rates in the invoice
-    const gstTaxableAmount = Math.max(
-      0,
-      subtotal - (toll + parking + mcd + stateTax),
-    );
-
-    const cgstRate = Number(invoice.cgstRate || 0);
-    const sgstRate = Number(invoice.sgstRate || 0);
-    const igstRate = Number(invoice.igstRate || 0);
-
-    const cgstAmount = (gstTaxableAmount * cgstRate) / 100;
-    const sgstAmount = (gstTaxableAmount * sgstRate) / 100;
-    const igstAmount = (gstTaxableAmount * igstRate) / 100;
-    const totalTax = cgstAmount + sgstAmount + igstAmount;
-
-    const isRcm = !!invoice.isRcm;
-    const totalAmount = isRcm ? subtotal : subtotal + totalTax;
-
-    // dueAmount = totalAmount - paidAmount
-    const dueAmount = Math.max(
-      0,
-      totalAmount - Number(invoice.paidAmount || 0),
-    );
-
-    // 4. Update the Invoice record
-    await tx.invoice.update({
-      where: { id: invoiceId },
-      data: {
-        baseFare,
-        extraKmCharges: extraKm,
-        toll,
-        parking,
-        nightCharges,
-        miscCharges,
-        stateTax,
-        mcd,
-        subtotal,
-        cgstAmount,
-        sgstAmount,
-        igstAmount,
-        totalTax,
-        totalAmount,
-        dueAmount,
-      },
-    });
+    // Delegate to the single authoritative recalculation helper so discounts,
+    // extraHourCharges, invoice_items.amount, totals, and status never diverge.
+    await recalculateInvoiceInTx(tx, invoiceId, this.logger);
   }
 
   async closeTrip(dto: CloseTripDto) {
@@ -548,10 +456,15 @@ export class TripsService {
         Number(driverAllowance) +
         Number(nightChargesCharged) +
         Number(miscChargesCharged);
-      const totalAmount =
-        slip.booking.tripType === TripType.OUTSTATION
-          ? calculatedTotalAmount
-          : (dto.totalAmount ?? calculatedTotalAmount);
+      if (
+        dto.totalAmount !== undefined &&
+        Math.abs(Number(dto.totalAmount) - calculatedTotalAmount) > 0.01
+      ) {
+        this.logger.warn(
+          `[InvoiceSync] DutySlip ${slip.dutySlipNumber} closeTrip received totalAmount=${Number(dto.totalAmount).toFixed(2)} which differs from component sum=${calculatedTotalAmount.toFixed(2)}. Using authoritative component sum to prevent invoice mismatch.`,
+        );
+      }
+      const totalAmount = calculatedTotalAmount;
 
       const existingTrip = await this.prisma.trip.findUnique({
         where: { dutySlipId: dto.dutySlipId },

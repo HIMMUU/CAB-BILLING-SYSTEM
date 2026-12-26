@@ -586,7 +586,16 @@ export default function InvoicesPage() {
     try {
       const refreshedInvoice = await api.request(`/invoices/${invoice.id}`);
       setSelectedInvoice(refreshedInvoice);
-    } catch (err) {
+      if (refreshedInvoice?.syncInfo?.repaired) {
+        notify({
+          title: `Invoice ${refreshedInvoice.invoiceNumber} synced`,
+          description:
+            'Totals were auto-updated from the latest duty slip/trip charges.',
+          variant: 'info',
+        });
+        void fetchInvoices();
+      }
+    } catch {
       setSelectedInvoice(invoice);
     }
   };

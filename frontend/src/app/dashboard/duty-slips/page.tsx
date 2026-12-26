@@ -1663,6 +1663,12 @@ export default function DutySlipsPage() {
     let targetStatus: "DRAFT" | "FILLED" | "CLOSED" = "DRAFT";
     if (closeStatus) {
       targetStatus = "CLOSED";
+    } else if (
+      editingSlip?.status === "CLOSED" &&
+      (editingSlip.trip || (df.dutyEndDate && df.dutyEndTime))
+    ) {
+      // Never silently downgrade an already-CLOSED duty slip to FILLED when editing it
+      targetStatus = "CLOSED";
     } else if (df.dutyEndDate && df.dutyEndTime && df.dutyEndMeter > 0) {
       targetStatus = "CLOSED";
     } else if (df.dutyStartDate && df.dutyStartTime) {
@@ -1691,7 +1697,12 @@ export default function DutySlipsPage() {
 
     }
 
-    const patchStatus = targetStatus === "CLOSED" ? "FILLED" : targetStatus;
+    const patchStatus =
+      editingSlip?.status === "CLOSED" && editingSlip.trip
+        ? "CLOSED"
+        : targetStatus === "CLOSED"
+          ? "FILLED"
+          : targetStatus;
 
     const customSubtotal = isFlexibleDuty
       ? customParticulars.reduce((sum, p) => sum + Number(p.amount || 0), 0)
@@ -1983,6 +1994,16 @@ export default function DutySlipsPage() {
 
       setIsDirectOpen(false);
       resetDirectForm();
+      notify({
+        title: editingSlip
+          ? `Duty slip #${editingSlip.dutySlipNumber} updated`
+          : "Duty slip saved",
+        description:
+          targetStatus === "CLOSED"
+            ? "Trip and linked invoice totals have been synchronized."
+            : undefined,
+        variant: "success",
+      });
       fetchDutySlips();
     } catch (e: unknown) {
       setFormError(getErrorMessage(e));
