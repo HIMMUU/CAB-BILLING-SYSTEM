@@ -399,6 +399,61 @@ export default function DutySlipsPage() {
   const [deletingSlip, setDeletingSlip] = useState<DutySlip | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
+  // Last-used party cache (per tenant/user) for consecutive duty slip entries
+  const lastCustomerStorageKey = `cabbs:lastDutySlipCustomer:${String(user?.tenantId || user?.id || "default")}`;
+  const [isLastCustomerPrefilled, setIsLastCustomerPrefilled] = useState(false);
+
+  const readLastCustomer = useCallback((): { id: string; name?: string } | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(lastCustomerStorageKey);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        "id" in parsed &&
+        typeof (parsed as { id: unknown }).id === "string" &&
+        (parsed as { id: string }).id.trim()
+      ) {
+        const rec = parsed as { id: string; name?: unknown };
+        return {
+          id: rec.id,
+          name: typeof rec.name === "string" ? rec.name : undefined,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, [lastCustomerStorageKey]);
+
+  const saveLastCustomer = useCallback(
+    (customerId: string, customerName?: string) => {
+      if (typeof window === "undefined" || !customerId || customerId === "MANUAL") {
+        return;
+      }
+      try {
+        window.localStorage.setItem(
+          lastCustomerStorageKey,
+          JSON.stringify({ id: customerId, name: customerName || undefined }),
+        );
+      } catch {
+        // Ignore storage quota/privacy errors
+      }
+    },
+    [lastCustomerStorageKey],
+  );
+
+  const clearLastCustomer = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.removeItem(lastCustomerStorageKey);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [lastCustomerStorageKey]);
+
   /* filter / pagination */
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -595,19 +650,20 @@ export default function DutySlipsPage() {
     isManualNightCharges: false,
   });
 
-  const resetDirectForm = () => {
+  const resetDirectForm = (prefillCustomerId = "") => {
     setEditingSlip(null);
     setFullCustomer(null);
     setCustomParticulars([]);
     setFormError(null);
     setRateCardLoadError(null);
+    setIsLastCustomerPrefilled(Boolean(prefillCustomerId));
     setDateSyncState({ reportingLinked: true, endLinked: true });
     setDf({
       customerType: "regular",
       modeOfPayment: "Credit",
       modeOfReservation: "Email",
       clientType: "COMPANY",
-      customerId: "",
+      customerId: prefillCustomerId,
       state: "",
       city: "",
       address: "",
@@ -1538,7 +1594,22 @@ export default function DutySlipsPage() {
       setAssignedBookings(
         (bRes.data || []).filter((b: Booking) => !b.dutySlip),
       );
-      setCustomers(cRes.data || cRes || []);
+      const loadedCustomers: Customer[] = cRes.data || cRes || [];
+      setCustomers(loadedCustomers);
+      const cached = readLastCustomer();
+      if (
+        cached &&
+        loadedCustomers.length > 0 &&
+        !loadedCustomers.some((c) => c.id === cached.id)
+      ) {
+        clearLastCustomer();
+        setIsLastCustomerPrefilled(false);
+        setDf((f) =>
+          f.customerId === cached.id
+            ? { ...f, customerId: "", address: "", phone: "", carGroup: "" }
+            : f,
+        );
+      }
       setDrivers(dRes.data || dRes || []);
       setVehicles(vRes.data || vRes || []);
     } catch (e) {
@@ -1992,6 +2063,18 @@ export default function DutySlipsPage() {
         });
       }
 
+      // Cache the saved party so the next consecutive duty slip entry pre-selects it
+      const savedCustomerId =
+        editingSlip?.booking?.customerId ||
+        (df.customerId !== "MANUAL" ? df.customerId : "");
+      if (savedCustomerId) {
+        const savedCustomerName =
+          customers.find((c) => c.id === savedCustomerId)?.name ||
+          editingSlip?.booking?.customer?.name ||
+          fullCustomer?.name;
+        saveLastCustomer(savedCustomerId, savedCustomerName);
+      }
+
       setIsDirectOpen(false);
       resetDirectForm();
       notify({
@@ -2017,6 +2100,7 @@ export default function DutySlipsPage() {
     loadAssets();
     setFormError(null);
     setRateCardLoadError(null);
+    setIsLastCustomerPrefilled(false);
     setEditingSlip(slip);
     setFullCustomer(null);
 
@@ -2562,7 +2646,15 @@ export default function DutySlipsPage() {
             <button
               onClick={() => {
                 loadAssets();
-                resetDirectForm();
+                const cached = readLastCustomer();
+                const isValidCached =
+                  cached &&
+                  (customers.length === 0 ||
+                    customers.some((c) => c.id === cached.id));
+                if (cached && !isValidCached) {
+                  clearLastCustomer();
+                }
+                resetDirectForm(isValidCached ? cached.id : "");
                 setIsDirectOpen(true);
               }}
               className="py-2 px-5 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-2 shadow-sm"
@@ -3230,7 +3322,42 @@ export default function DutySlipsPage() {
                 </div>
                 <div className="p-5 space-y-4">
                   <div className="grid grid-cols-2 gap-4">
-                    <Field label="Customer *">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                          Customer *
+                        </label>
+                        {!editingSlip && isLastCustomerPrefilled && df.customerId && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              title="Pre-selected from your previous saved duty slip"
+                              className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-100 text-[10px] font-semibold"
+                            >
+                              Last used
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                clearLastCustomer();
+                                setIsLastCustomerPrefilled(false);
+                                setFullCustomer(null);
+                                setSelectedRateCard(null);
+                                setAvailableRateCards([]);
+                                setDf((f) => ({
+                                  ...f,
+                                  customerId: "",
+                                  address: "",
+                                  phone: "",
+                                  carGroup: "",
+                                }));
+                              }}
+                              className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </span>
+                        )}
+                      </div>
                       {editingSlip ? (
                         <div className="w-full bg-slate-50 border border-slate-100 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-800">
                           {editingSlip.booking?.customer?.name || "—"}
@@ -3239,9 +3366,15 @@ export default function DutySlipsPage() {
                         <select
                           required
                           value={df.customerId}
-                          onChange={(e) =>
-                            setDf((f) => ({ ...f, customerId: e.target.value }))
-                          }
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setIsLastCustomerPrefilled(false);
+                            if (nextId !== df.customerId) {
+                              setFullCustomer(null);
+                              setSelectedRateCard(null);
+                            }
+                            setDf((f) => ({ ...f, customerId: nextId }));
+                          }}
                           className={sel}
                         >
                           <option value="">— Select Customer —</option>
@@ -3252,7 +3385,7 @@ export default function DutySlipsPage() {
                           ))}
                         </select>
                       )}
-                    </Field>
+                    </div>
                     <Field label="Client Type">
                       <select
                         value={df.clientType}
